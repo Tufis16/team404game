@@ -13,12 +13,17 @@ namespace KaijuEkip
         public Vector3 pos; public float yaw, pitch;
         public float hp, max; public bool down, gone; public float rev;
         public byte wpn; public bool firing;
-        public int hold = -1; public float lastHit = -9, rocketT;
+        public int hold = -1, holdP = -1; public float lastHit = -9, rocketT;
     }
     public class SPart
     {
         public int id, tier, kt; public Vector3 pos, vel, size; public Quaternion rot = Quaternion.identity; public Vector3 spin;
         public int holder = -1; public float cutHp, cutMax; public bool grounded; public float rotT;
+    }
+    /// <summary>Yerinden kopmuş şehir parçası (duvar, obje, araba): serbest fizik.</summary>
+    public class SLoose
+    {
+        public Vector3 pos, vel, spin; public Quaternion rot; public int holder = -1; public bool grounded, moved = true; public float hitCd;
     }
     public class SBlood { public int id; public Vector3 pos; public float amt; }
     public class SRocket { public int id, pid; public Vector3 pos, vel; public float life; }
@@ -36,7 +41,11 @@ namespace KaijuEkip
     {
         public readonly long seed;
         public readonly KECity city;
-        public readonly float[] hp;
+        public readonly float[] hp;          // evdeki parçanın canı (koptuysa 0)
+        public readonly SLoose[] loose;      // null = yerinde
+        public readonly float[] rebuild;     // tamir aletiyle yeniden kurma ilerlemesi 0..1
+        public readonly List<int> looseList = new List<int>();
+        readonly List<(int i, float t)> breakQ = new List<(int, float)>();
         public bool structDirty = true;
         public readonly List<SPlayer> players = new List<SPlayer>();
         public readonly List<SPart> parts = new List<SPart>();
@@ -56,12 +65,13 @@ namespace KaijuEkip
         public bool Over => phase == 2;
         public int U(Upg u) => upg[(int)u];
 
-        public KESim(long seed, List<string> names)
+        public KESim(long seed, List<string> names, KEKit kit)
         {
             this.seed = seed;
             rnd = new System.Random((int)(seed * 31 & 0x7fffffff));
-            city = KECity.Make(seed);
+            city = KECity.Make(seed, kit);
             hp = city.s.Select(x => x.max).ToArray();
+            loose = new SLoose[hp.Length]; rebuild = new float[hp.Length];
             for (int i = 0; i < names.Count; i++)
                 players.Add(new SPlayer { id = i, name = names[i], pos = city.spawns[i % city.spawns.Length], hp = KE.P_HP, max = KE.P_HP, yaw = -90 });
             phase = 0; timer = KE.FIRST_PREP; wave = 0;
@@ -73,7 +83,7 @@ namespace KaijuEkip
 
         public float CityFrac()
         {
-            float sum = 0; for (int i = 0; i < hp.Length; i++) sum += hp[i];
+            float sum = 0; for (int i = 0; i < hp.Length; i++) if (city.s[i].k != SKind.Araba && loose[i] == null) sum += hp[i];
             return city.totalMax > 0 ? sum / city.totalMax : 1;
         }
 
@@ -92,7 +102,13 @@ namespace KaijuEkip
             else if (phase == 1) KaijuTick(dt);
 
             PartsTick(dt);
+            PiecesTick(dt);
             RocketsTick(dt);
+            for (int n = breakQ.Count - 1; n >= 0; n--)
+            {
+                var q = breakQ[n]; q.t -= dt; breakQ[n] = q;
+                if (q.t <= 0) { breakQ.RemoveAt(n); if (loose[q.i] == null) BreakPiece(q.i, city.s[q.i].pos + city.s[q.i].normal); }
+            }
             rotT -= dt;
             if (rotT <= 0) { rotT = 0.5f; RotTick(0.5f); }
 
@@ -140,13 +156,13 @@ namespace KaijuEkip
             float reach = D.reach * k.scale;
 
             // hedef: en yakın ayakta bina (uzun binalar biraz daha çekici)
-            if (k.target < 0 || hp[k.target] <= 0)
+            if (k.target < 0 || BuildingIntact(k.target) < 0.25f)
             {
                 float best = float.MaxValue; k.target = -1;
-                foreach (int bi in city.buildings)
+                for (int bi = 0; bi < city.b.Count; bi++)
                 {
-                    if (hp[bi] <= 0) continue;
-                    var b = city.s[bi];
+                    if (BuildingIntact(bi) < 0.25f) continue;
+                    var b = city.b[bi];
                     float d = Vector2.Distance(new Vector2(b.pos.x, b.pos.z), new Vector2(k.pos.x, k.pos.z)) - b.size.y * 0.6f + R(0, 12);
                     if (d < best) { best = d; k.target = bi; }
                 }
@@ -158,7 +174,7 @@ namespace KaijuEkip
                 if (p.down || p.gone) continue;
                 float d = Flat(p.pos - k.pos).magnitude; if (d < nd) { nd = d; near = p; }
             }
-            Vector3 dest = near != null ? near.pos : k.target >= 0 ? city.s[k.target].pos : Vector3.zero;
+            Vector3 dest = near != null ? near.pos : k.target >= 0 ? city.b[k.target].pos : Vector3.zero;
 
             if (k.atkT >= 0)
             {
@@ -192,7 +208,13 @@ namespace KaijuEkip
             if (k.trampleT <= 0)
             {
                 k.trampleT = 0.25f;
-                foreach (int i in city.Near(k.pos, D.bodyR * k.scale)) DamageStruct(i, city.s[i].k == SKind.Bina ? 12 : 999);
+                foreach (int i in city.Near(k.pos, D.bodyR * k.scale, -1, 22 * k.scale)) DamagePiece(i, city.s[i].k == SKind.Duvar ? 14 : 999, k.pos);
+                foreach (int i in looseList)
+                {
+                    var L = loose[i]; if (L.holder >= 0) continue;
+                    var dd = Flat(L.pos - k.pos);
+                    if (dd.magnitude < D.bodyR * k.scale) { L.vel += dd.normalized * 7 + Vector3.up * 4; L.grounded = false; }
+                }
                 foreach (var p in players)
                     if (!p.down && !p.gone && Flat(p.pos - k.pos).magnitude < D.bodyR * k.scale * 0.8f) Hurt(p, 6, k.pos);
             }
@@ -200,7 +222,8 @@ namespace KaijuEkip
 
         void Smash(Vector3 at, float r, float dmgStruct, float dmgPlayer)
         {
-            foreach (int i in city.Near(at, r)) DamageStruct(i, dmgStruct);
+            foreach (int i in city.Near(at, r, -1, 30)) DamagePiece(i, dmgStruct, at);
+            foreach (int i in looseList) { var L = loose[i]; if (L.holder < 0 && Flat(L.pos - at).magnitude < r) { L.vel += Flat(L.pos - at).normalized * 6 + Vector3.up * 5; L.grounded = false; } }
             foreach (var p in players)
                 if (!p.down && !p.gone) { float d = Flat(p.pos - at).magnitude; if (d < r) Hurt(p, dmgPlayer * (1 - 0.5f * d / r), at); }
             foreach (var pt in parts) if (pt.holder < 0 && Flat(pt.pos - at).magnitude < r) { pt.vel += (Flat(pt.pos - at).normalized * 6 + Vector3.up * 5) / pt.tier; pt.grounded = false; }
@@ -291,7 +314,7 @@ namespace KaijuEkip
                     else
                     {
                         var target = hp_.pos + Vector3.up * (KE.P_EYE - 0.2f) + KE.Fwd(hp_.yaw, hp_.pitch) * (2.2f + PartReach(pt) * 0.55f);
-                        float floor = city.GroundAt(target.x, target.z, hp) + HalfHeight(pt);
+                        float floor = city.GroundAt(target.x, target.z) + HalfHeight(pt);
                         if (target.y < floor) target.y = floor;
                         pt.vel = Vector3.ClampMagnitude((target - pt.pos) * 10f, 30f);
                         pt.pos += pt.vel * dt;
@@ -303,7 +326,7 @@ namespace KaijuEkip
                 pt.vel.y -= 22f * dt;
                 pt.pos += pt.vel * dt;
                 if (!pt.grounded && pt.spin.sqrMagnitude > 0) pt.rot = Quaternion.Euler(pt.spin * dt) * pt.rot;
-                float g = city.GroundAt(pt.pos.x, pt.pos.z, hp);
+                float g = city.GroundAt(pt.pos.x, pt.pos.z);
                 float hh = HalfHeight(pt);
                 if (pt.pos.y - hh <= g)
                 {
@@ -331,7 +354,7 @@ namespace KaijuEkip
         void Impact(SPart pt, float speed)
         {
             float r = PartReach(pt) * 0.6f + 1.5f;
-            foreach (int i in city.Near(pt.pos, r)) DamageStruct(i, 22 * pt.tier);
+            foreach (int i in city.Near(pt.pos, r, pt.pos.y - r, pt.pos.y + r)) DamagePiece(i, 22 * pt.tier, pt.pos);
             foreach (var p in players)
                 if (!p.down && !p.gone && (p.pos - pt.pos).magnitude < r + 1) Hurt(p, 14 * pt.tier, pt.pos);
             Fx(FxK.Impact, new Vector3(pt.pos.x, 0, pt.pos.z), r);
@@ -401,12 +424,12 @@ namespace KaijuEkip
             {
                 if (!pt.grounded || pt.holder >= 0) continue;
                 float r = PartReach(pt) * 0.55f + 1.5f;
-                foreach (int i in city.Near(pt.pos, r)) DamageStruct(i, KE.PART_ROT_DPS * pt.tier * dt);
+                foreach (int i in city.Near(pt.pos, r, pt.pos.y - 3, pt.pos.y + 3)) DamagePiece(i, KE.PART_ROT_DPS * pt.tier * dt, pt.pos, true);
             }
             foreach (var b in blood)
             {
                 float r = KE.BloodRadius(b.amt);
-                foreach (int i in city.Near(b.pos, r)) DamageStruct(i, KE.BLOOD_ROT_DPS * Mathf.Sqrt(b.amt) * dt);
+                foreach (int i in city.Near(b.pos, r, -1, 2.5f)) DamagePiece(i, KE.BLOOD_ROT_DPS * Mathf.Sqrt(b.amt) * dt, b.pos, true);
             }
         }
 
@@ -426,8 +449,8 @@ namespace KaijuEkip
                     if (hitLimb != -2) boom = true;
                 }
                 if (!boom)
-                    foreach (int bi in city.buildings)
-                        if (city.InBuilding(bi, r.pos.x, r.pos.z) && r.pos.y < KECity.BuildingH(city.s[bi], hp[bi] / city.s[bi].max)) { boom = true; break; }
+                    for (int bi = 0; bi < city.b.Count; bi++)
+                        if (city.InBuilding(bi, r.pos.x, r.pos.z) && r.pos.y < city.b[bi].size.y) { boom = true; break; }
                 if (boom) { rockets.RemoveAt(n); Explode(r.pos, r.pid, hitLimb); }
             }
         }
@@ -467,8 +490,13 @@ namespace KaijuEkip
                 }
             }
             // yan etki: şehir de hasar alır
-            foreach (int i in city.Near(at, R_))
-                if (at.y < KECity.BuildingH(city.s[i], hp[i] / city.s[i].max) + R_) DamageStruct(i, dmg * 0.18f);
+            foreach (int i in city.Near(at, R_, at.y - R_, at.y + R_)) DamagePiece(i, dmg * 0.25f, at);
+            foreach (int i in looseList)
+            {
+                var L = loose[i]; if (L.holder >= 0) continue;
+                var d = L.pos - at; float m = d.magnitude;
+                if (m < R_) { L.vel += (d.normalized * 10 + Vector3.up * 6) * (1 - m / R_) / KE.Mass(city.s[i].k); L.grounded = false; }
+            }
             foreach (var p in players)
                 if (!p.down && !p.gone) { float d = (p.pos + Vector3.up - at).magnitude; if (d < R_ * 0.6f) Hurt(p, 15, at); }
             foreach (var pt in parts)
@@ -481,12 +509,131 @@ namespace KaijuEkip
         }
 
         // ================= HASAR =================
-        void DamageStruct(int i, float dmg)
+        /// <summary>Yerindeki parçaya hasar. rot=true: çürüme (parçayı koparmaz, en az 1 can bırakır).</summary>
+        void DamagePiece(int i, float dmg, Vector3 from, bool rot = false)
         {
-            if (hp[i] <= 0 || dmg <= 0) return;
+            if (loose[i] != null || dmg <= 0) return;
+            if (city.s[i].k == SKind.Araba) { if (!rot && dmg > 40) BreakPiece(i, from); return; }
+            if (rot) { if (hp[i] > 1) { hp[i] = Mathf.Max(1, hp[i] - dmg); structDirty = true; } return; }
             hp[i] = Mathf.Max(0, hp[i] - dmg);
             structDirty = true;
-            if (hp[i] <= 0) Fx(FxK.Collapse, city.s[i].pos, city.s[i].k == SKind.Bina ? city.s[i].size.y : 1, i);
+            if (hp[i] <= 0) BreakPiece(i, from);
+        }
+        /// <summary>Parça yerinden kopar ve serbest kalır. Üstündeki duvar desteksiz kalıp biraz sonra düşebilir.</summary>
+        void BreakPiece(int i, Vector3 from)
+        {
+            if (loose[i] != null) return;
+            var d = city.s[i];
+            hp[i] = 0; rebuild[i] = 0; structDirty = true;
+            var L = new SLoose { pos = d.pos, rot = Quaternion.Euler(0, d.rot, 0) };
+            var away = d.k == SKind.Duvar ? d.normal : Flat(d.pos - from).normalized;
+            L.vel = away * R(3, 6) + Vector3.up * R(1, 4);
+            L.spin = new Vector3(R(-120, 120), R(-60, 60), R(-120, 120));
+            loose[i] = L; looseList.Add(i);
+            Fx(FxK.Collapse, d.pos, d.k == SKind.Duvar ? 2 : 1, i);
+            if (d.above >= 0 && loose[d.above] == null && rnd.NextDouble() < 0.75) breakQ.Add((d.above, R(0.25f, 0.7f)));
+        }
+        /// <summary>Kopmuş parça yerine döner (gravity ile takma ya da tamir aletiyle yeniden kurma).</summary>
+        void ReturnHome(int i, float hpFrac, int pid)
+        {
+            var L = loose[i]; if (L == null) return;
+            if (L.holder >= 0 && L.holder < players.Count && players[L.holder].holdP == i) players[L.holder].holdP = -1;
+            loose[i] = null; looseList.Remove(i);
+            hp[i] = city.s[i].max * hpFrac; rebuild[i] = 0; structDirty = true;
+            Fx(FxK.Rebuilt, city.s[i].pos, 0, pid);
+        }
+        float BuildingIntact(int bi)
+        {
+            var b = city.b[bi]; if (b.pieces.Count == 0) return 0;
+            int n = 0; foreach (int i in b.pieces) if (loose[i] == null) n++;
+            return n / (float)b.pieces.Count;
+        }
+
+        // ================= KOPMUŞ PARÇALAR =================
+        static float HalfH(Quaternion r, Vector3 size)
+        {
+            var s = size * 0.5f;
+            return Mathf.Abs((r * new Vector3(s.x, 0, 0)).y) + Mathf.Abs((r * new Vector3(0, s.y, 0)).y) + Mathf.Abs((r * new Vector3(0, 0, s.z)).y);
+        }
+        static Quaternion Lie(Quaternion cur, Vector3 s)
+        {
+            float yaw = cur.eulerAngles.y;
+            if (s.y <= s.x && s.y <= s.z) return Quaternion.Euler(0, yaw, 0);
+            if (s.x <= s.z) return Quaternion.Euler(0, yaw, 90);
+            return Quaternion.Euler(90, yaw, 0);
+        }
+        void PiecesTick(float dt)
+        {
+            for (int n = looseList.Count - 1; n >= 0; n--)
+            {
+                int i = looseList[n]; var L = loose[i]; var d = city.s[i];
+                var p0 = L.pos; var r0 = L.rot;
+                if (L.hitCd > 0) L.hitCd -= dt;
+                if (L.holder >= 0)
+                {
+                    var hp_ = L.holder < players.Count ? players[L.holder] : null;
+                    if (hp_ == null || hp_.down || hp_.gone || hp_.holdP != i) { L.holder = -1; if (hp_ != null && hp_.holdP == i) hp_.holdP = -1; }
+                    else
+                    {
+                        float reach = Mathf.Max(d.size.x, Mathf.Max(d.size.y, d.size.z));
+                        var target = hp_.pos + Vector3.up * (KE.P_EYE - 0.2f) + KE.Fwd(hp_.yaw, hp_.pitch) * (2.2f + reach * 0.55f);
+                        float floor = city.GroundAt(target.x, target.z) + HalfH(L.rot, d.size);
+                        if (target.y < floor) target.y = floor;
+                        L.vel = Vector3.ClampMagnitude((target - L.pos) * 10f, 30f);
+                        L.pos += L.vel * dt;
+                        // yerine yakınsa evdeki yönüne dön (takmayı kolaylaştırır)
+                        bool nearHome = (L.pos - d.pos).magnitude < KE.SNAP_DIST * 1.6f;
+                        var want = nearHome ? Quaternion.Euler(0, d.rot, 0) : Quaternion.Euler(0, hp_.yaw, 0);
+                        L.rot = Quaternion.Slerp(L.rot, want, 6 * dt);
+                        L.grounded = false;
+                        L.moved = true;
+                        continue;
+                    }
+                }
+                if (L.grounded && L.vel.sqrMagnitude < 0.01f) continue;
+                L.vel.y -= 22f * dt;
+                L.pos += L.vel * dt;
+                if (!L.grounded && L.spin.sqrMagnitude > 0) L.rot = Quaternion.Euler(L.spin * dt) * L.rot;
+                // fırlatılan parça kaijuya çarptı mı
+                float spd = L.vel.magnitude;
+                if (kaiju.alive && spd > 8 && L.hitCd <= 0)
+                {
+                    int lh = KaijuPointHit(L.pos, Mathf.Max(d.size.x, d.size.z) * 0.4f);
+                    if (lh != -2)
+                    {
+                        float dmg = KE.ThrowDmg(d.k, spd);
+                        DamageKaiju(lh, dmg, -1);
+                        Fx(FxK.Impact, L.pos, 2, -1);
+                        Fx(FxK.ThrowHit, L.pos, dmg, (int)d.k);
+                        L.vel = -L.vel * 0.25f + Vector3.up * 2; L.hitCd = 0.6f;
+                    }
+                }
+                float g = city.GroundAt(L.pos.x, L.pos.z);
+                float hh = HalfH(L.rot, d.size);
+                if (L.pos.y - hh <= g)
+                {
+                    if (!L.grounded)
+                    {
+                        float impact = -L.vel.y;
+                        L.rot = Lie(L.rot, d.size); L.spin = Vector3.zero;
+                        hh = HalfH(L.rot, d.size);
+                        if (impact > 10f)
+                        {
+                            float r = Mathf.Max(d.size.x, d.size.z) * 0.5f + 1f;
+                            foreach (var p in players) if (!p.down && !p.gone && (p.pos - L.pos).magnitude < r + 0.5f) Hurt(p, 6 * KE.Mass(d.k), L.pos);
+                            Fx(FxK.Impact, new Vector3(L.pos.x, 0, L.pos.z), r * 0.5f);
+                        }
+                    }
+                    L.pos.y = g + hh; L.vel.y = 0;
+                    float fr = Mathf.Clamp01(1 - 5f * dt); L.vel.x *= fr; L.vel.z *= fr;
+                    if (L.vel.sqrMagnitude < 0.04f) L.vel = Vector3.zero;
+                    L.grounded = true;
+                }
+                else L.grounded = false;
+                float bnd = KE.BOUND + 10;
+                L.pos.x = Mathf.Clamp(L.pos.x, -bnd, bnd); L.pos.z = Mathf.Clamp(L.pos.z, -bnd, bnd);
+                if ((L.pos - p0).sqrMagnitude > 1e-4f || Quaternion.Angle(L.rot, r0) > 0.1f) L.moved = true;
+            }
         }
         void Hurt(SPlayer p, float dmg, Vector3 from)
         {
@@ -496,7 +643,7 @@ namespace KaijuEkip
             if (p.hp <= 0)
             {
                 p.hp = 0; p.down = true; p.rev = 0;
-                if (p.hold >= 0) { var pt = parts.Find(x => x.id == p.hold); if (pt != null) pt.holder = -1; p.hold = -1; }
+                DropAll(p);
                 Fx(FxK.Down, p.pos, 0, p.id, p.name);
             }
         }
@@ -527,6 +674,22 @@ namespace KaijuEkip
                     var org = (m.v - (p.pos + Vector3.up * KE.P_EYE)).magnitude < 4 ? m.v : p.pos + Vector3.up * KE.P_EYE;
                     rockets.Add(new SRocket { id = nextId++, pid = pid, pos = org + dir * 0.8f, vel = dir * KE.ROCKET_SPEED, life = 3.5f });
                     break;
+                case ActT.Grab when m.kind == 1:
+                    {
+                        if (p.wpn != (byte)Wpn.Gravity || m.id < 0 || m.id >= hp.Length) return;
+                        var d = city.s[m.id];
+                        if (loose[m.id] == null)
+                        {
+                            if (d.k != SKind.Araba) { Fx(FxK.Msg, d.pos, 0, pid, "Yerinde sağlam. Önce kopması lazım."); return; }
+                            BreakPiece(m.id, p.pos);   // park etmiş araba: doğrudan kaldır
+                        }
+                        var L = loose[m.id];
+                        if (L.holder >= 0) return;
+                        if ((L.pos - p.pos).magnitude > KE.GRAB_RANGE + Mathf.Max(d.size.x, Mathf.Max(d.size.y, d.size.z))) return;
+                        DropAll(p);
+                        L.holder = pid; p.holdP = m.id; L.grounded = false;
+                        break;
+                    }
                 case ActT.Grab:
                     {
                         if (p.wpn != (byte)Wpn.Gravity) return;
@@ -535,13 +698,25 @@ namespace KaijuEkip
                         if ((pt.pos - p.pos).magnitude > KE.GRAB_RANGE + PartReach(pt)) return;
                         int cap = KE.GravTier(U(Upg.Gravity));
                         if (pt.tier > cap) { Fx(FxK.Msg, pt.pos, 0, pid, $"{KE.TIERNAME[pt.tier]} parça çok ağır! Testere/matkapla böl ya da GRAVİTY KAPASİTESİ'ni yükselt."); return; }
-                        if (p.hold >= 0) { var old = parts.Find(x => x.id == p.hold); if (old != null) old.holder = -1; }
+                        DropAll(p);
                         pt.holder = pid; p.hold = pt.id; pt.grounded = false;
                         break;
                     }
                 case ActT.Drop:
                 case ActT.Throw:
                     {
+                        if (p.holdP >= 0)
+                        {
+                            int i = p.holdP; p.holdP = -1;
+                            var L = loose[i]; if (L == null) return;
+                            L.holder = -1;
+                            var d = city.s[i];
+                            if (t == ActT.Drop && d.k != SKind.Araba && (L.pos - d.pos).magnitude <= KE.SNAP_DIST) { ReturnHome(i, KE.SNAP_HP, pid); return; }
+                            if (t == ActT.Throw) { var dd = m.d.sqrMagnitude > 0.01f ? m.d.normalized : KE.Fwd(p.yaw, p.pitch); L.vel = dd * (24f / Mathf.Sqrt(KE.Mass(d.k))) + Vector3.up * 3; L.spin = new Vector3(R(-120, 120), R(-60, 60), R(-120, 120)); }
+                            else L.vel *= 0.3f;
+                            L.grounded = false; L.moved = true;
+                            return;
+                        }
                         var pt = parts.Find(x => x.id == p.hold); p.hold = -1;
                         if (pt == null) return;
                         pt.holder = -1;
@@ -595,13 +770,20 @@ namespace KaijuEkip
                     {
                         if (w != Wpn.Tamir || id < 0 || id >= hp.Length) return;
                         var s = city.s[id];
-                        if (Flat(s.pos - p.pos).magnitude > KE.FIX_RANGE + Mathf.Max(s.size.x, s.size.z) * 0.5f + 3) return;
+                        if (s.k == SKind.Araba) return;
+                        if ((s.pos - (p.pos + Vector3.up * KE.P_EYE)).magnitude > KE.FIX_RANGE + Mathf.Max(s.size.x, Mathf.Max(s.size.y, s.size.z)) * 0.5f + 3) return;
+                        if (loose[id] != null)
+                        {   // eksik parça: yerinde yeniden kur (kopmuş hali kaybolur)
+                            if (loose[id].holder >= 0) return;
+                            rebuild[id] += dt / KE.RebuildTime(U(Upg.Tamir));
+                            moneyAcc += 0.4f;
+                            if (rebuild[id] >= 1) ReturnHome(id, 0.4f, p.id);
+                            break;
+                        }
                         if (hp[id] >= s.max) return;
                         float add = Mathf.Min(s.max - hp[id], s.max * KE.FixRate(U(Upg.Tamir)) * dt + 2f);
-                        bool wasDead = hp[id] <= 0;
                         hp[id] += add; structDirty = true;
                         moneyAcc += add * 0.12f;
-                        if (wasDead) Fx(FxK.Msg, s.pos, 0, p.id, KE.SNAME[(int)s.k] + " yeniden ayağa kalkıyor");
                         break;
                     }
                 case HitK.Blood:
@@ -632,16 +814,31 @@ namespace KaijuEkip
         }
 
         static Vector3 Flat(Vector3 v) { v.y = 0; return v; }
+        public void DropAll(SPlayer p)
+        {
+            if (p.hold >= 0) { var pt = parts.Find(x => x.id == p.hold); if (pt != null) pt.holder = -1; p.hold = -1; }
+            if (p.holdP >= 0) { var L = loose[p.holdP]; if (L != null) { L.holder = -1; L.grounded = false; } p.holdP = -1; }
+        }
 
         // ================= ANLIK GÖRÜNTÜ =================
+        /// <summary>Parça durumları: 0 = kopmuş, 1..255 = yerinde + can oranı.</summary>
         public byte[] StructBytes()
         {
             var b = new byte[hp.Length];
-            for (int i = 0; i < hp.Length; i++) b[i] = hp[i] <= 0 ? (byte)0 : (byte)Mathf.Clamp(Mathf.RoundToInt(hp[i] / city.s[i].max * 255), 1, 255);
+            for (int i = 0; i < hp.Length; i++) b[i] = loose[i] != null ? (byte)0 : (byte)Mathf.Clamp(Mathf.RoundToInt(hp[i] / city.s[i].max * 255), 1, 255);
             return b;
         }
-        public KSnapMsg Snap()
+        /// <summary>all=false: yalnızca son gönderimden beri hareket eden kopmuş parçalar.</summary>
+        public KSnapMsg Snap(bool all)
         {
+            var ls = new List<KLooseSnap>();
+            foreach (int i in looseList)
+            {
+                var L = loose[i];
+                if (!all && !L.moved && rebuild[i] <= 0) continue;
+                L.moved = false;
+                ls.Add(new KLooseSnap { id = i, pos = L.pos, rot = L.rot, holder = (sbyte)L.holder, rb = (byte)Mathf.Clamp(Mathf.RoundToInt(rebuild[i] * 255), 0, 255) });
+            }
             var k = kaiju; int mask = 0;
             if (k.on != null) for (int i = 0; i < k.on.Length; i++) if (k.on[i]) mask |= 1 << i;
             return new KSnapMsg
@@ -667,6 +864,7 @@ namespace KaijuEkip
                 }).ToArray(),
                 blood = blood.Select(b => new KBloodSnap { id = b.id, pos = b.pos, amt = b.amt }).ToArray(),
                 rockets = rockets.Select(r => r.pos).ToArray(),
+                loose = ls.ToArray(), looseAll = all,
             };
         }
     }

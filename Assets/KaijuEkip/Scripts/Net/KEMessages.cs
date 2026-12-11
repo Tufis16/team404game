@@ -17,12 +17,15 @@ namespace KaijuEkip
     public struct KPoseMsg : NetworkMessage { public Vector3 pos; public float yaw, pitch; public byte wpn; public bool firing; }
     public enum ActT : byte { Hit, Rocket, Grab, Drop, Throw, Buy, Revive }
     public enum HitK : byte { Limb, Body, Part, Struct, Blood }
+    // Grab: kind 0 = kaiju parçası (id = parça id), kind 1 = şehir parçası (id = parça sırası)
     public struct KActMsg : NetworkMessage { public byte t, kind; public int id; public Vector3 v, d; }
 
     // sunucu -> herkes
     public struct KKaijuSnap { public bool alive; public byte type; public Vector3 pos; public float yaw, scale, atk, walk; public int hp, max, mask; }
     public struct KPlayerSnap { public byte id, wpn; public string name; public Vector3 pos; public float yaw, pitch, rev; public short hp, max; public bool down, firing, gone; }
     public struct KPartSnap { public int id; public byte tier, kt, cut; public sbyte holder; public Vector3 pos, size; public Quaternion rot; }
+    /// <summary>Yerinden kopmuş şehir parçası. id = parça sırası. rb = yeniden kurma ilerlemesi (0-255).</summary>
+    public struct KLooseSnap { public int id; public Vector3 pos; public Quaternion rot; public sbyte holder; public byte rb; }
     public struct KBloodSnap { public int id; public Vector3 pos; public float amt; }
     public struct KSnapMsg : NetworkMessage
     {
@@ -36,11 +39,13 @@ namespace KaijuEkip
         public KPartSnap[] parts;
         public KBloodSnap[] blood;
         public Vector3[] rockets;
+        public KLooseSnap[] loose;       // looseAll=false ise yalnızca hareket edenler
+        public bool looseAll;
     }
-    /// <summary>Yapı canları: her yapı için 0 = yıkık, 1..255 = can oranı.</summary>
+    /// <summary>Parça durumları: 0 = yerinden kopmuş, 1..255 = yerinde + can oranı.</summary>
     public struct KStructMsg : NetworkMessage { public byte[] hp; }
 
-    public enum FxK : byte { Explosion, Stomp, Collapse, Detach, Sell, KaijuDie, Wave, Hurt, Down, Revived, Split, Impact, Msg, Buy, Clean }
+    public enum FxK : byte { Explosion, Stomp, Collapse, Detach, Sell, KaijuDie, Wave, Hurt, Down, Revived, Split, Impact, Msg, Buy, Clean, Rebuilt, ThrowHit }
     public struct FxEv { public byte k; public Vector3 a; public float f; public int i; public string s; }
     public struct KFxMsg : NetworkMessage { public FxEv[] fx; }
 }

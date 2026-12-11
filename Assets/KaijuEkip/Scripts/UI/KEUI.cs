@@ -436,18 +436,24 @@ namespace KaijuEkip
             {
                 foreach (var b in mapB) if (b) Destroy(b.gameObject); mapB.Clear(); mapBIdx.Clear();
                 mapCity = city;
-                foreach (int bi in city.buildings)
+                foreach (var bd in city.b)
                 {
+                    int bi = bd.id;
                     var im = Box(map, "B", C, C, C, Vector2.zero, Vector2.zero, Color.grey);
                     mapB.Add(im); mapBIdx.Add(bi);
                 }
             }
             for (int i = 0; i < mapB.Count; i++)
             {
-                var d = city.s[mapBIdx[i]];
+                var d = city.b[mapBIdx[i]];
                 mapB[i].rectTransform.anchoredPosition = MapPt(d.pos, size);
                 mapB[i].rectTransform.sizeDelta = MapPt(d.size, size);
-                float f = game.shp != null ? game.shp[mapBIdx[i]] / 255f : 1;
+                float f = 1;
+                if (game.shp != null && d.pieces.Count > 0)
+                {
+                    int sum = 0; foreach (int pi in d.pieces) sum += game.shp[pi];
+                    f = sum / (255f * d.pieces.Count);
+                }
                 mapB[i].color = f <= 0 ? new Color(0.35f, 0.12f, 0.1f, 0.9f) : Color.Lerp(new Color(0.75f, 0.45f, 0.2f, 0.9f), new Color(0.38f, 0.42f, 0.38f, 0.9f), f);
             }
             dotN = 0;

@@ -5,7 +5,8 @@ kanı temizleyen ve şehri onaran bir temizlik/müdahale ekibisiniz.
 Ağ altyapısı Ters Tepki ile aynı: Mirror + FizzySteamworks (Steam) / KCP (yerel).
 
 ## Başlatma
-1. Menü **Kaiju Ekibi > Sahneyi Kur** → `Assets/KaijuEkip/KaijuEkip.unity` oluşur ve Build listesinin başına eklenir.
+1. `Assets/KaijuEkip/KaijuEkip.unity` sahnesini aç. Sahne yoksa menüden **Kaiju Ekibi > Sahneyi Kur**.
+   Şehir, binalar ve objeler sahneye kaydedilmez, oyun açılınca tohumdan kurulur.
 2. Play → **ODA KUR**. Steam kapalıysa KCP ile yerel oda açılır.
 3. İkinci oyuncu: ikinci kopya (build ya da ParrelSync) → kod kutusuna `localhost` → **KATIL**.
 
@@ -20,7 +21,10 @@ Ağ altyapısı Ters Tepki ile aynı: Mirror + FizzySteamworks (Steam) / KCP (ye
   - Matkap bir parçayı 3 küçük parçaya ufalar.
 - Parçayı kamyonun kasasına at → para (ekip kasası ortak).
 - Kaiju kanı yere birikir: şehri çürütür, içinde yavaş yürürsün. Fırçayla temizlemek para kazandırır.
-- Hasarlı binalar ve objeler tamir aletiyle onarılır. Yıkılmış olanlar da geri kalkar.
+- Binalar 3x3 m duvar parçalarından kurulu (URBAN Building Parts). Kaiju, roket ya da çarpma bir parçayı kırınca parça yerinden kopup düşer, üstündeki parçalar da çoğu zaman peşinden gelir.
+- Kopan parçanın yeri **şeffaf (hayalet)** görünür. Parçayı Gravity Gun ile hayaletin yanına getir → **SOL TIK: YERİNE TAK**.
+- Ya da Tamir Aleti ile hayalete basılı tut: parça yeniden kurulur. Hasarlı (kopmamış) parçalar da tamir aletiyle onarılır.
+- Park etmiş arabalar Gravity Gun ile kaldırılıp kaijuya fırlatılabilir; çarpınca hasar verir. Kopan duvar parçaları da fırlatılabilir.
 - Kamyonun yanında **E** → dükkan. 9 yükseltme var, fiyatları her seviyede ×1.6 artar.
 - Oyun şu durumlarda biter:
   - Şehir bütünlüğü %30'un altına düşerse.
@@ -33,9 +37,9 @@ Ağ altyapısı Ters Tepki ile aynı: Mirror + FizzySteamworks (Steam) / KCP (ye
 | 2 | Roketatar | Alan hasarı. Şehre de vurur |
 | 3 | Testere | Yakın; uzuv keser, parçayı 2'ye böler |
 | 4 | Matkap | Parçayı hızla 3'e ufalar; kaijuya zayıf |
-| 5 | Gravity Gun | Sol tık tut/bırak, sağ tık fırlat |
+| 5 | Gravity Gun | Sol tık tut/bırak/yerine tak, sağ tık fırlat. Kaiju parçası, kopan duvar, araba |
 | 6 | Fırça | Kan temizler |
-| 7 | Tamir Aleti | Bina ve obje onarır |
+| 7 | Tamir Aleti | Hasarlı parçayı onarır, eksik parçayı (hayalet) yeniden kurar |
 
 ## Görsel (PSX / Lethal Company havası)
 - Kamera düşük çözünürlüklü bir RenderTexture'a çizer (varsayılan 300p).
@@ -43,26 +47,39 @@ Ağ altyapısı Ters Tepki ile aynı: Mirror + FizzySteamworks (Steam) / KCP (ye
 - Ayarlar `KEArt` bileşeninde. ESC menüsünden çözünürlük seçilir: 240p / 300p / 400p / KAPALI.
 - Sahne: alacakaranlık, yoğun sis, soluk renkler.
 
-## Kendi asset'lerini eklemek
-"Oyun" nesnesindeki **KEArt** bileşeninde yuvalar var:
-- Binalar: liste, rastgele seçilir.
-- Sokak objeleri: lamba, çöp tenekesi, posta kutusu, bank, yangın musluğu.
-- Kamyon.
+## Asset'ler (otomatik katalog)
+Modeller elle bağlanmaz. `Editor/KECatalogBuilder.cs` projedeki .fbx'leri tarar ve `Resources/KECatalog.asset`'i doldurur:
+- Unity açılınca katalog yoksa kurar. İlgili klasöre model eklenince ya da silinince kendiliğinden yenilenir.
+- Elle yenilemek için: menü **Kaiju Ekibi > Asset Kataloğunu Yenile**. Console'a kaç model bulduğunu yazar.
 
-Bir yuva doluysa küp yerine o model kullanılır. Model, verilen kutu boyutuna otomatik oturtulur: tabanı yerde, ortası merkezde.
-Hasar görünümü modele de uygulanır: binalar alçalıp kararır, objeler devrilir.
+| Ne | Nereden |
+|----|---------|
+| Duvar parçaları | `URBAN/Building Parts`: brick / fancy_brick / stuco `_wall`, `_wall_window_1/2`, `_wall_door`, `_wall_old_door` |
+| Lamba, trafik ışığı | `URBAN/Traffic lights` |
+| Çöp kutusu, konteyner | `URBAN/Litter` (kapaklar hariç) |
+| Durak, bariyer | `URBAN/Bus stops`, `URBAN/Cones & Barriers` |
+| Arabalar | Yolunda "car" geçen herhangi bir klasör (ör. `PSX_Style_Cars_by_GGBot_(August2023)`). Teker modelleri hariç |
+| Uzak siluet binalar | `URBAN/Buildings Prebuild` |
+| Oyuncular | `Characters_psx` tulumlu (`_HM`) karakterler |
+| Kaiju modelleri | `Assets/Kaijus/` (listeleniyor, oyuna bağlanması sırada) |
+
+Modellerin pivotları dağınık olduğu için `Game/KEAssets.cs` her modeli mesh sınırlarından ölçer ve ortalar. Duvarlar 3x3 m'ye, arabalar uzunlamasına oturtulur. Tek yüzlü duvarlar iki yüzlü çizilir.
+Bir türün modeli yoksa o tür küp/silindir prototip olarak görünür.
 
 ## Kod (`Assets/KaijuEkip/Scripts/`)
 - `Data/KEData.cs`: sabitler, alet/yükseltme değerleri, kaiju türleri (uzuv listeleri).
-- `Data/KECity.cs`: tohumdan şehir üretimi (7x7 blok, orta blok meydan + kamyon). Hasar sonrası bina yüksekliği.
+- `Data/KECity.cs`: tohumdan şehir üretimi (5x5 blok, orta blok meydan + kamyon). Binalar duvar parçalarından (SData), bina kayıtları (BData).
 - `Sim/KESim.cs`: oyun mantığı. Yalnızca oda sahibinde çalışır, Unity sahnesine dokunmaz.
   - Kaiju yapay zekâsı.
   - Parça fiziği: yerçekimi, zemin/çatı, sürtünme.
+  - Kopan bina parçaları (SLoose): düşme, taşıma, yerine takma, fırlatma hasarı.
   - Kan, roket, satış, yükseltme.
 - `Net/KENet.cs`, `Net/KEMessages.cs`, `Net/KESteam.cs`: Mirror mesajları, Steam lobisi.
   - Steam lobi anahtarı: `ke_game = kaijuekip1`.
 - `Game/KEGame.cs`: görüntüler, FPS kontrol, aletler, efektler, PSX ekranı.
-- `Game/KEArt.cs`: asset yuvaları.
+- `Game/KEArt.cs`: malzemeler ve PSX ayarları.
+- `Game/KECatalog.cs`, `Game/KEAssets.cs`: asset kataloğu, model ölçme/yerleştirme, hayalet malzemesi.
 - `UI/KEUI.cs`: tüm arayüz (kodla kurulur).
 - `UI/KESfx.cs`: kodla üretilen sesler. `Resources/KESounds/<ad>.wav` konursa o dosya çalınır.
 - `Editor/KESetup.cs`: Sahneyi Kur menüsü.
+- `Editor/KECatalogBuilder.cs`: otomatik asset kataloğu.

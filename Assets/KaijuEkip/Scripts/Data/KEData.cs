@@ -6,14 +6,14 @@ namespace KaijuEkip
 {
     public enum Wpn : byte { Lazer, Roket, Testere, Matkap, Gravity, Firca, Tamir }
     public enum Upg : byte { Lazer, Roket, Testere, Matkap, Gravity, Firca, Tamir, Kamyon, Zirh }
-    public enum SKind : byte { Bina, Lamba, Cop, Posta, Bank, Hidrant }
+    public enum SKind : byte { Duvar, Lamba, Trafik, Cop, Konteyner, Durak, Bariyer, Araba }
 
     public static class KE
     {
         public const int MAX_PLAYERS = 4;
 
         // --- şehir ---
-        public const int GRID = 7;            // 7x7 blok, ortadaki blok meydan (kamyon + doğuş)
+        public const int GRID = 5;            // 5x5 blok, ortadaki blok meydan (kamyon + doğuş)
         public const float BLOCK = 32f;       // blok kenarı (m)
         public const float ROAD = 12f;        // yol genişliği (m)
         public static float CELL => BLOCK + ROAD;
@@ -92,8 +92,24 @@ namespace KaijuEkip
         public static readonly Color[] TIERCOL = { Color.white, new Color(1f, 0.9f, 0.4f), new Color(1f, 0.6f, 0.2f), new Color(1f, 0.3f, 0.3f) };
 
         // --- yapılar ---
-        public static readonly string[] SNAME = { "Bina", "Sokak Lambası", "Çöp Tenekesi", "Posta Kutusu", "Bank", "Yangın Musluğu" };
-        public static float StructHp(SKind k, Vector3 size) => k == SKind.Bina ? 60f + size.y * 9f : 25f;
+        public const int SKINDS = 8;
+        public static readonly string[] SNAME = { "Duvar", "Sokak Lambası", "Trafik Lambası", "Çöp Tenekesi", "Konteyner", "Otobüs Durağı", "Bariyer", "Araba" };
+        public static float StructHp(SKind k) => k switch
+        {
+            SKind.Duvar => 45f, SKind.Lamba => 30f, SKind.Trafik => 35f, SKind.Cop => 15f, SKind.Konteyner => 60f,
+            SKind.Durak => 50f, SKind.Bariyer => 15f, _ => 80f,
+        };
+        /// <summary>Fırlatılınca kaijuya vuruş gücü ve çarpma etkisi.</summary>
+        public static float Mass(SKind k) => k == SKind.Araba ? 3f : k == SKind.Konteyner ? 2.5f : k == SKind.Duvar ? 1.5f : k == SKind.Durak ? 1.5f : 0.7f;
+        /// <summary>Modelin ölçüsü tuhafsa (birim hatası) bu yüksekliğe ölçeklenir.</summary>
+        public static float ExpectedH(SKind k) => k switch
+        {
+            SKind.Lamba => 6f, SKind.Trafik => 5.5f, SKind.Cop => 1.1f, SKind.Konteyner => 1.6f, SKind.Durak => 2.6f, SKind.Bariyer => 0.9f, SKind.Araba => 1.5f, _ => 3f,
+        };
+        public const float WALL = 3f, WALL_T = 0.3f;          // duvar modülü (m) ve fizik kalınlığı
+        public const float SNAP_DIST = 3.2f, SNAP_HP = 0.6f;  // gravity ile yerine takma mesafesi ve takılınca can oranı
+        public static float RebuildTime(int l) => 3.5f / (1 + 0.35f * l);   // tamir aletiyle eksik parçayı yeniden kurma süresi
+        public static float ThrowDmg(SKind k, float speed) => Mass(k) * speed * 4f;
 
         // oyuncu renkleri
         public static readonly Color[] PCOL = { new Color(1f, 0.75f, 0.2f), new Color(0.35f, 0.75f, 1f), new Color(0.5f, 1f, 0.5f), new Color(1f, 0.45f, 0.75f) };
