@@ -134,6 +134,28 @@ namespace KaijuEkip
             foreach (var x in c.s) if (x.k != SKind.Araba) c.totalMax += x.max;
             return c;
         }
+        /// <summary>Hazır parça/bina listesinden şehir (sahnedeki şehir için). id, bina listeleri, üst parça bağları ve toplam can burada kurulur.</summary>
+        public static KECity Assemble(List<SData> parts, List<BData> blds, Vector3 truckPos, float truckYaw, Vector3[] spawns)
+        {
+            var c = new KECity { truckPos = truckPos, truckYaw = truckYaw };
+            for (int i = 0; i < blds.Count; i++) { blds[i].id = i; c.b.Add(blds[i]); }
+            var grid = new Dictionary<(int, int, int), int>();
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var d = parts[i]; d.id = i; d.above = -1; c.s.Add(d);
+                if (d.bld >= 0 && d.bld < blds.Count)
+                {
+                    blds[d.bld].pieces.Add(i);
+                    if (d.k == SKind.Duvar) grid[(d.bld, d.col, d.floor)] = i;
+                }
+                if (d.k != SKind.Araba) c.totalMax += d.max;
+            }
+            foreach (var kv in grid)
+                if (grid.TryGetValue((kv.Key.Item1, kv.Key.Item2, kv.Key.Item3 + 1), out int up)) parts[kv.Value].above = up;
+            for (int i = 0; i < c.spawns.Length && spawns != null && spawns.Length > 0; i++) c.spawns[i] = spawns[i % spawns.Length];
+            return c;
+        }
+
         static (Vector3, float) Edge(float cx, float cz, int side, float t, float e) => side switch
         {
             0 => (new Vector3(cx + t, 0, cz + e), 0f),

@@ -16,7 +16,9 @@
 - Görsel: PSX / Lethal Company havası.
   - Düşük çözünürlüklü RenderTexture + `KaijuEkip/PSXScreen` shader'ı (posterize + dither), sis, alacakaranlık.
   - Modeller otomatik katalogdan gelir (`Editor/KECatalogBuilder.cs` → `Resources/KECatalog.asset`): URBAN, Characters_psx, "car" içeren klasörler, `Assets/Kaijus/`. Model yoksa küp/silindir.
-  - Sahnede şehir yok; oyun açılınca kodla kurulur.
+  - Şehir sahneye kayıtlı (`KECityScene` + `KEBuilding` + `KEPiece`), editör menüsü `Editor/KECityEditor.cs` kurar. Play'de yeniden kurulmaz; sahnede yoksa sabit tohumla kodla kurulur.
+  - Kaijular iskeletli modeller (`kaijus_models`): `KEAnim` (Playables) ile animasyon, uzuvlar en yakın kemiğe bağlı.
+  - Model yerleştirme: kökün kendi dönüşü korunur (Blender FBX kökü -90° döner), ölçek/ortalama "Ayar" ara nesnesinde.
 - Koordinat: Unity standardı. İleri yönü `(sin yaw, 0, cos yaw)`, Ters Tepki'deki three.js çevirisi burada YOK.
 - Henüz Unity içinde denenmedi. Kod yalnızca Unity referans DLL'leri + taslaklarla derlenip kontrol edildi.
 

@@ -104,7 +104,9 @@ namespace KaijuEkip
         {
             if (!NetworkServer.active || seats.Count == 0) return;
             long seed = UnityEngine.Random.Range(1, int.MaxValue);
-            sim = new KESim(seed, seats.Select(s => s.name).ToList(), KEAssets.Kit);
+            var cs = KECityScene.Find();   // KEGame sahnede yoksa Start'ta kurar
+            var cityData = cs ? cs.City : KECity.Make(7, KEAssets.Kit);
+            sim = new KESim(seed, seats.Select(s => s.name).ToList(), cityData);
             for (int i = 0; i < seats.Count; i++) if (seats[i].conn != null) seats[i].conn.Send(new KStartMsg { you = i, seed = seed });
             snapT = 0; structT = 0; structFullT = 0;
             SendStruct();

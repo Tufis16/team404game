@@ -61,6 +61,7 @@ namespace KaijuEkip.EditorTools
             game.AddComponent<KEGame>();
             game.AddComponent<KEUI>();
 
+            KECityEditor.BuildInto(scene, UnityEngine.Random.Range(1, int.MaxValue));
             EditorSceneManager.SaveScene(scene, ScenePath);
             var list = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();
             list.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
@@ -70,7 +71,7 @@ namespace KaijuEkip.EditorTools
             Selection.activeGameObject = game;
             EditorUtility.DisplayDialog("Kaiju Ekibi", "Sahne kuruldu: " + ScenePath +
                 "\n\nPlay → ODA KUR ile tek başına dene.\nİki kişi: ikinci kopya (ParrelSync / build) → IP'ye localhost yazıp KATIL." +
-                "\n\nKendi modellerini 'Oyun' nesnesindeki KEArt bileşenine sürükleyebilirsin.", "Tamam");
+                "\n\nŞehir sahneye kuruldu ('Şehir' nesnesi). Yeniden kurmak için: Kaiju Ekibi > Şehri Sahneye Kur.", "Tamam");
         }
 
         static Material MatAsset(string name, string shader, Color c)

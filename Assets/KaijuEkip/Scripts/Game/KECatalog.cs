@@ -19,6 +19,16 @@ namespace KaijuEkip
             }
         }
 
+        [Serializable]
+        public class AnimModel
+        {
+            public string name;
+            public GameObject model;
+            public AnimationClip[] clips = new AnimationClip[0];
+            [Tooltip("Model yanlış yöne bakıyorsa düzelt (derece)")]
+            public float yaw;
+        }
+
         [Header("Bina parçaları (3x3 m duvar modülleri)")]
         public WallSet[] wallSets = new WallSet[0];
         [Header("Sokak")]
@@ -34,8 +44,11 @@ namespace KaijuEkip
         public GameObject[] bigBuildings = new GameObject[0];
         [Header("Oyuncu karakterleri")]
         public GameObject[] avatars = new GameObject[0];
-        [Header("Kaiju modelleri (Assets/Kaijus) - henüz oyunda kullanılmıyor")]
-        public GameObject[] kaijuModels = new GameObject[0];
+        [Header("İskeletli + animasyonlu modeller")]
+        [Tooltip("Assets/kaiju* klasörleri. Sıra = kaiju türü (KEData Kaijus.ALL)")]
+        public AnimModel[] kaijus = new AnimModel[0];
+        [Tooltip("Radiation Workers gibi animasyonlu oyuncu karakterleri (varsa avatars yerine kullanılır)")]
+        public AnimModel[] workers = new AnimModel[0];
         [Header("Malzeme")]
         public Material ghost;
 

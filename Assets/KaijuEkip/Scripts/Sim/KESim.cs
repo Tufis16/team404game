@@ -65,11 +65,11 @@ namespace KaijuEkip
         public bool Over => phase == 2;
         public int U(Upg u) => upg[(int)u];
 
-        public KESim(long seed, List<string> names, KEKit kit)
+        public KESim(long seed, List<string> names, KECity city)
         {
             this.seed = seed;
             rnd = new System.Random((int)(seed * 31 & 0x7fffffff));
-            city = KECity.Make(seed, kit);
+            this.city = city;
             hp = city.s.Select(x => x.max).ToArray();
             loose = new SLoose[hp.Length]; rebuild = new float[hp.Length];
             for (int i = 0; i < names.Count; i++)

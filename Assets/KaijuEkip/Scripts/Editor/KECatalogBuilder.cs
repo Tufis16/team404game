@@ -33,7 +33,8 @@ namespace KaijuEkip.EditorTools
         {
             return AssetDatabase.FindAssets("t:Model")
                 .Select(AssetDatabase.GUIDToAssetPath)
-                .Where(p => p.EndsWith(".fbx", System.StringComparison.OrdinalIgnoreCase) && !p.StartsWith("Assets/KaijuEkip/"))
+                .Where(p => (p.EndsWith(".fbx", System.StringComparison.OrdinalIgnoreCase) || p.EndsWith(".obj", System.StringComparison.OrdinalIgnoreCase))
+                            && !p.StartsWith("Assets/KaijuEkip/"))
                 .OrderBy(p => p, System.StringComparer.Ordinal)
                 .ToList();
         }
@@ -43,6 +44,15 @@ namespace KaijuEkip.EditorTools
         {
             string l = p.Replace('\\', '/').ToLowerInvariant();
             return l.StartsWith("assets/kaiju") && !l.StartsWith("assets/kaijuekip");
+        }
+
+        /// <summary>Model + içindeki animasyon klipleri. yaw: elle girilmiş yön düzeltmesi korunur.</summary>
+        static KECatalog.AnimModel Anim(string p, float yaw)
+        {
+            var g = Load(p); if (!g) return null;
+            var clips = AssetDatabase.LoadAllAssetsAtPath(p).OfType<AnimationClip>()
+                .Where(c => !c.name.StartsWith("__preview__")).OrderBy(c => c.name).ToArray();
+            return new KECatalog.AnimModel { name = Name(p), model = g, clips = clips, yaw = yaw };
         }
 
         static GameObject Load(string p) => AssetDatabase.LoadAssetAtPath<GameObject>(p);
@@ -100,12 +110,17 @@ namespace KaijuEkip.EditorTools
                 if (l.Contains("/urban/") || l.Contains("/characters_psx") || IsKaiju(p)) return false;
                 string dir = Path.GetDirectoryName(l).Replace('\\', '/');
                 if (!Regex.IsMatch(dir, @"car")) return false;
+                if (dir.EndsWith("/wheel") || dir.Contains("shadow")) return false;
                 string n = Name(p).ToLowerInvariant();
-                return !(n.Contains("wheel") || n.Contains("tire") || n.Contains("tyre") || n.Contains("rim"));
+                return !(n.Contains("wheel") || n.Contains("tire") || n.Contains("tyre") || n.Contains("rim") || n.Contains("shadow"));
             });
 
             // --- Uzak siluet binalar ---
             cat.bigBuildings = Pick(all, p => Low(p).Contains("/buildings prebuild/"));
+
+            // --- Animasyonlu oyuncu karakterleri (Radiation Workers) ---
+            cat.workers = all.Where(p => Low(p).Contains("radiation workers") && p.EndsWith(".fbx", System.StringComparison.OrdinalIgnoreCase))
+                .Select(p => Anim(p, 0)).Where(a => a != null).ToArray();
 
             // --- Oyuncu karakterleri: önce tulumlu (HM) olanlar ---
             var hm = Pick(all, p => Low(p).Contains("/characters_psx") && Name(p).EndsWith("_HM") && !Low(p).Contains("/rig/"));
@@ -113,7 +128,10 @@ namespace KaijuEkip.EditorTools
             cat.avatars = hm;
 
             // --- Kaiju modelleri (Assets/Kaijus altında) ---
-            cat.kaijuModels = Pick(all, p => IsKaiju(p));
+            var old = cat.kaijus ?? new KECatalog.AnimModel[0];
+            cat.kaijus = all.Where(p => IsKaiju(p) && p.EndsWith(".fbx", System.StringComparison.OrdinalIgnoreCase))
+                .Select(p => Anim(p, old.Where(o => o != null && o.model && AssetDatabase.GetAssetPath(o.model) == p).Select(o => o.yaw).FirstOrDefault()))
+                .Where(a => a != null).ToArray();
 
             // --- Hayalet (şeffaf yer) malzemesi ---
             var gm = AssetDatabase.LoadAssetAtPath<Material>(GHOST);
@@ -136,7 +154,7 @@ namespace KaijuEkip.EditorTools
             if (log)
                 Debug.Log($"[Kaiju Ekibi] Katalog yenilendi: {cat.wallSets.Length} duvar takımı, {cat.streetLights.Length} lamba, {cat.trafficLights.Length} trafik ışığı, " +
                           $"{cat.trashCans.Length} çöp kutusu, {cat.dumpsters.Length} konteyner, {cat.busStops.Length} durak, {cat.barriers.Length} bariyer, " +
-                          $"{cat.cars.Length} araba, {cat.bigBuildings.Length} siluet bina, {cat.avatars.Length} karakter, {cat.kaijuModels.Length} kaiju modeli.");
+                          $"{cat.cars.Length} araba, {cat.bigBuildings.Length} siluet bina, {cat.avatars.Length} karakter, {cat.workers.Length} animasyonlu işçi, {cat.kaijus.Length} kaiju modeli ({string.Join(", ", cat.kaijus.Select(k => k.name + ":" + k.clips.Length + " klip"))}).");
         }
     }
 
@@ -146,9 +164,9 @@ namespace KaijuEkip.EditorTools
         static bool Relevant(string p)
         {
             if (p.StartsWith("Assets/KaijuEkip/")) return false;
-            if (!p.EndsWith(".fbx", System.StringComparison.OrdinalIgnoreCase)) return false;
+            if (!p.EndsWith(".fbx", System.StringComparison.OrdinalIgnoreCase) && !p.EndsWith(".obj", System.StringComparison.OrdinalIgnoreCase)) return false;
             string l = p.ToLowerInvariant();
-            return l.Contains("/urban/") || l.Contains("characters_psx") || l.Contains("car") || KECatalogBuilder.IsKaiju(p);
+            return l.Contains("/urban/") || l.Contains("characters_psx") || l.Contains("car") || l.Contains("radiation workers") || KECatalogBuilder.IsKaiju(p);
         }
 
         static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)

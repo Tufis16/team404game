@@ -20,14 +20,24 @@ namespace KaijuEkip
             }
         }
 
+        // Editörde şehir sahneye kurulurken: prefab bağlantılı kopya + oluşturulan malzemelerin asset olarak kaydı.
+        public static System.Func<GameObject, Transform, GameObject> InstantiateHook;
+        public static System.Func<Material, string, Material> PersistHook;
+        public static Material Persist(Material m, string key) => PersistHook != null ? PersistHook(m, key) : m;
+        public static void Kill(Object o) { if (!o) return; if (Application.isPlaying) Object.Destroy(o); else Object.DestroyImmediate(o); }
+
+        /// <summary>Katalog yenilenince (editör) önbellekleri boşalt.</summary>
+        public static void ResetCache() { cat = null; catTried = false; kit = null; norms.Clear(); twoSided.Clear(); facingKnown.Clear(); ghost = null; }
+
         class Norm { public Vector3 center, scale = Vector3.one, size; public Quaternion rot = Quaternion.identity; }
         static readonly Dictionary<GameObject, Norm> norms = new Dictionary<GameObject, Norm>();
         enum Mode { Keep, Wall, LongZ, Height }
 
         // ---------------- ölçüm ----------------
+        // Ölçüm uzayı = prefab kökünün EBEVEYN uzayı: kökün kendi dönüşü/ölçeği dahil (Blender FBX'lerinde kök -90° döner).
         static Bounds MeshBounds(GameObject root)
         {
-            var inv = root.transform.worldToLocalMatrix;
+            var inv = Matrix4x4.TRS(root.transform.localPosition, root.transform.localRotation, root.transform.localScale) * root.transform.worldToLocalMatrix;
             bool any = false; var b = new Bounds();
             void Add(Matrix4x4 m, Bounds lb)
             {
@@ -44,6 +54,23 @@ namespace KaijuEkip
                 if (sm.sharedMesh) Add(inv * sm.transform.localToWorldMatrix, sm.sharedMesh.bounds);
             return any ? b : new Bounds(Vector3.zero, Vector3.one);
         }
+        /// <summary>Modelin ortalama yüz normali (prefab uzayında). Mesh okunamıyorsa sıfır.</summary>
+        static Vector3 AvgNormal(GameObject root)
+        {
+            var inv = Matrix4x4.TRS(root.transform.localPosition, root.transform.localRotation, root.transform.localScale) * root.transform.worldToLocalMatrix; var sum = Vector3.zero;
+            foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var m = mf.sharedMesh; if (!m || !(m.isReadable || Application.isEditor)) continue;
+                var mat = inv * mf.transform.localToWorldMatrix;
+                var ns = m.normals; if (ns == null) continue;
+                foreach (var nn in ns) sum += mat.MultiplyVector(nn);
+            }
+            return sum;
+        }
+        static readonly HashSet<GameObject> facingKnown = new HashSet<GameObject>();
+        /// <summary>Duvar modelinin ön yüzü +Z'ye (dışa) çevrildiyse true; o zaman çift yüz gerekmez.</summary>
+        static bool FacingKnown(GameObject pf) => facingKnown.Contains(pf);
+
         static Norm Measure(GameObject prefab, Mode mode, float targetH)
         {
             if (norms.TryGetValue(prefab, out var n)) return n;
@@ -53,6 +80,15 @@ namespace KaijuEkip
             var sz = b.size;
             bool rot90 = (mode == Mode.Wall && sz.z > sz.x) || (mode == Mode.LongZ && sz.x > sz.z);
             if (rot90) n.rot = Quaternion.Euler(0, 90, 0);
+            if (mode == Mode.Wall)
+            {
+                var an = AvgNormal(prefab);
+                if (an.sqrMagnitude > 1e-6f)
+                {
+                    if ((n.rot * an).z < 0) n.rot = Quaternion.Euler(0, 180, 0) * n.rot;
+                    facingKnown.Add(prefab);
+                }
+            }
             float wide = rot90 ? sz.z : sz.x;        // dönüş sonrası X'e düşen kenar
             float deep = rot90 ? sz.x : sz.z;
             if (mode == Mode.Wall)
@@ -65,6 +101,7 @@ namespace KaijuEkip
             {
                 float k = 1;
                 if (mode == Mode.Height) k = targetH / Mathf.Max(0.01f, sz.y);
+                else if (mode == Mode.LongZ && Mathf.Max(sz.x, sz.z) > 5.2f) k = 4.6f / Mathf.Max(sz.x, sz.z);   // PSX arabaları gerçeğin ~1.4 katı
                 else if (targetH > 0 && (sz.y < targetH * 0.3f || sz.y > targetH * 3f)) k = targetH / Mathf.Max(0.01f, sz.y);   // birim hatası
                 n.scale = Vector3.one * k;
                 n.size = new Vector3(wide, sz.y, deep) * k;
@@ -75,10 +112,13 @@ namespace KaijuEkip
         static GameObject Place(GameObject prefab, Norm n, Transform parent, bool doubleSided)
         {
             var holder = new GameObject(prefab.name).transform; holder.SetParent(parent, false);
-            var go = Object.Instantiate(prefab, holder, false);
-            go.transform.localRotation = n.rot; go.transform.localScale = n.scale;
-            go.transform.localPosition = -(n.rot * Vector3.Scale(n.center, n.scale));
-            foreach (var c in go.GetComponentsInChildren<Collider>(true)) Object.Destroy(c);
+            // holder > "Ayar" (döndür/ölçekle/ortala) > model (kendi kök dönüşü ve ölçeği korunur)
+            var fit = new GameObject("Ayar").transform; fit.SetParent(holder, false);
+            fit.localRotation = n.rot; fit.localScale = n.scale;
+            fit.localPosition = -(n.rot * Vector3.Scale(n.center, n.scale));
+            var go = InstantiateHook != null ? InstantiateHook(prefab, fit) : Object.Instantiate(prefab, fit, false);
+            go.transform.localPosition = prefab.transform.localPosition; go.transform.localRotation = prefab.transform.localRotation; go.transform.localScale = prefab.transform.localScale;
+            foreach (var c in go.GetComponentsInChildren<Collider>(true)) c.enabled = false;   // prefab kopyasında bileşen silinmez
             foreach (var a in go.GetComponentsInChildren<Animator>(true)) a.enabled = false;
             if (doubleSided) foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.sharedMaterials = TwoSided(r.sharedMaterials);
             return holder.gameObject;
@@ -97,6 +137,7 @@ namespace KaijuEkip
                     t = new Material(m) { name = m.name + " (çift yüz)" };
                     if (t.HasProperty("_Cull")) t.SetFloat("_Cull", 0);
                     t.doubleSidedGI = true;
+                    t = Persist(t, "TwoSided_" + m.name);
                     twoSided[m] = t;
                 }
                 o[i] = t;
@@ -171,7 +212,8 @@ namespace KaijuEkip
                 var set = C.wallSets[(d.v / 8) % C.wallSets.Length];
                 var pf = set != null ? set.Get(d.v % 8) : null;
                 if (!pf) return null;
-                return Place(pf, Measure(pf, Mode.Wall, 0), parent, true);
+                var nw = Measure(pf, Mode.Wall, 0);
+                return Place(pf, nw, parent, !FacingKnown(pf));
             }
             var p = PropPrefab(d.k, d.v);
             if (!p) return null;
@@ -188,10 +230,44 @@ namespace KaijuEkip
             go.transform.GetChild(0).localPosition += Vector3.up * n.size.y * 0.5f;
             size = n.size; return go;
         }
+        /// <summary>İskeletli modeli (animator açık kalır) verilen boyda, tabanı y=0'da yerleştirir. Dönen: modelin kopyası.</summary>
+        public static GameObject SpawnRigged(GameObject pf, Transform parent, float height, float yaw)
+        {
+            if (!pf) return null;
+            var n = Measure(pf, Mode.Height, height);
+            var holder = new GameObject(pf.name).transform; holder.SetParent(parent, false);
+            holder.localRotation = Quaternion.Euler(0, yaw, 0);
+            var fit = new GameObject("Ayar").transform; fit.SetParent(holder, false);
+            fit.localScale = n.scale;
+            var c = Vector3.Scale(n.center, n.scale);
+            fit.localPosition = new Vector3(-c.x, -c.y + n.size.y * 0.5f, -c.z);
+            var go = Object.Instantiate(pf, fit, false);
+            foreach (var col in go.GetComponentsInChildren<Collider>(true)) col.enabled = false;
+            foreach (var sm in go.GetComponentsInChildren<SkinnedMeshRenderer>(true)) sm.updateWhenOffscreen = true;
+            return go;
+        }
+
+        public static AnimationClip[] AvatarClips(int i)
+        {
+            var C = Catalog; if (!C || C.workers == null || C.workers.Length == 0) return null;
+            var w = C.workers[Mathf.Abs(i) % C.workers.Length]; return w != null ? w.clips : null;
+        }
+        public static KECatalog.AnimModel KaijuModel(int type)
+        {
+            var C = Catalog; if (!C || C.kaijus == null || C.kaijus.Length == 0) return null;
+            var k = C.kaijus[Mathf.Abs(type) % C.kaijus.Length]; return k != null && k.model ? k : null;
+        }
+
         /// <summary>Oyuncu karakteri (1.8 m), tabanı y=0'da, yüzü +Z.</summary>
         public static GameObject SpawnAvatar(int i, Transform parent)
         {
-            var C = Catalog; if (!C || C.avatars == null || C.avatars.Length == 0) return null;
+            var C = Catalog; if (!C) return null;
+            if (C.workers != null && C.workers.Length > 0)
+            {
+                var w = C.workers[Mathf.Abs(i) % C.workers.Length];
+                if (w != null && w.model) return SpawnRigged(w.model, parent, 1.8f, w.yaw);
+            }
+            if (C.avatars == null || C.avatars.Length == 0) return null;
             var pf = C.avatars[Mathf.Abs(i) % C.avatars.Length]; if (!pf) return null;
             var n = Measure(pf, Mode.Height, 1.8f);
             var go = Place(pf, n, parent, false);

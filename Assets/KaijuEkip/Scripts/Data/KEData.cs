@@ -133,60 +133,58 @@ namespace KaijuEkip
     {
         public string name; public Color col, col2;
         public float hp, speed, reach, atkDmg, atkCd, bodyR;
+        public float height = 18;     // model boyu (m, ölçek 1)
         public Vector3 bodyPos, bodySize;
         public LimbDef[] limbs;
     }
 
     public static class Kaijus
     {
+        // Sıra = katalogdaki kaiju modelleri (Assets/kaijus_models, ada göre): GRAVVOK, RAVENHIDE, Watcher.
+        // Uzuv konumları modelin dinlenme pozuna göre (yüzü +Z, tabanı y=0, boy = height). Oyunda her uzuv
+        // en yakın kemiğe bağlanır: isabet kutuları kemiği izler, uzuv kopunca o kemik gizlenir.
         public static readonly KaijuDef[] ALL =
         {
             new KaijuDef
             {
-                name = "GORGOROS", col = new Color(0.32f, 0.42f, 0.28f), col2 = new Color(0.75f, 0.7f, 0.45f),
-                hp = 7000, speed = 2.6f, reach = 9f, atkDmg = 70, atkCd = 3.2f, bodyR = 4.5f,
-                bodyPos = new Vector3(0, 11, 0), bodySize = new Vector3(6, 8, 4.5f),
+                name = "GRAVVOK", col = new Color(0.32f, 0.42f, 0.28f), col2 = new Color(0.75f, 0.7f, 0.45f),
+                hp = 7000, speed = 2.6f, reach = 10f, atkDmg = 70, atkCd = 3.2f, bodyR = 5f, height = 20f,
+                bodyPos = new Vector3(0, 12, 0), bodySize = new Vector3(8, 9, 5),
                 limbs = new[]
                 {
-                    new LimbDef("Kafa",       new Vector3(0, 17, 1.5f),  new Vector3(3.5f, 3.5f, 4.5f), 2),
-                    new LimbDef("Sol Kol",    new Vector3(-4.2f, 12, 1), new Vector3(1.6f, 6, 1.6f),    2, arm: true),
-                    new LimbDef("Sağ Kol",    new Vector3(4.2f, 12, 1),  new Vector3(1.6f, 6, 1.6f),    2, arm: true),
-                    new LimbDef("Sol Bacak",  new Vector3(-1.8f, 3.5f, 0), new Vector3(2.4f, 7, 2.6f),  3, leg: true),
-                    new LimbDef("Sağ Bacak",  new Vector3(1.8f, 3.5f, 0),  new Vector3(2.4f, 7, 2.6f),  3, leg: true),
-                    new LimbDef("Kuyruk",     new Vector3(0, 6, -5.5f),  new Vector3(2, 2, 7),          3),
-                    new LimbDef("Sırt Dikeni",new Vector3(0, 15.5f, -2.4f), new Vector3(1, 3, 1),       1),
+                    new LimbDef("Kafa",      new Vector3(0, 18.5f, 1),  new Vector3(4.5f, 4, 4.5f), 2),
+                    new LimbDef("Sol Kol",   new Vector3(-5, 12.3f, 0), new Vector3(2.6f, 8, 2.6f), 2, arm: true),
+                    new LimbDef("Sağ Kol",   new Vector3(5, 12.3f, 0),  new Vector3(2.6f, 8, 2.6f), 2, arm: true),
+                    new LimbDef("Sol Bacak", new Vector3(-3, 5.5f, 0),  new Vector3(3, 7, 3),       3, leg: true),
+                    new LimbDef("Sağ Bacak", new Vector3(3, 5.5f, 0),   new Vector3(3, 7, 3),       3, leg: true),
                 },
             },
             new KaijuDef
             {
-                name = "KABUKZİLLA", col = new Color(0.55f, 0.22f, 0.16f), col2 = new Color(0.9f, 0.6f, 0.4f),
-                hp = 8000, speed = 3.2f, reach = 10f, atkDmg = 60, atkCd = 2.6f, bodyR = 6f,
-                bodyPos = new Vector3(0, 6, 0), bodySize = new Vector3(11, 4.5f, 8),
+                name = "RAVENHIDE", col = new Color(0.25f, 0.22f, 0.24f), col2 = new Color(0.6f, 0.55f, 0.5f),
+                hp = 6500, speed = 3.4f, reach = 11f, atkDmg = 60, atkCd = 2.4f, bodyR = 6f, height = 11f,
+                bodyPos = new Vector3(0, 6.5f, 0), bodySize = new Vector3(7, 5, 12),
                 limbs = new[]
                 {
-                    new LimbDef("Sol Kıskaç", new Vector3(-5.5f, 6, 6.5f), new Vector3(3, 2.5f, 5), 2, arm: true),
-                    new LimbDef("Sağ Kıskaç", new Vector3(5.5f, 6, 6.5f),  new Vector3(3, 2.5f, 5), 2, arm: true),
-                    new LimbDef("Bacak 1",    new Vector3(-6.5f, 2.5f, 2.5f),  new Vector3(1.2f, 5, 1.2f), 1, leg: true),
-                    new LimbDef("Bacak 2",    new Vector3(-6.5f, 2.5f, -2.5f), new Vector3(1.2f, 5, 1.2f), 1, leg: true),
-                    new LimbDef("Bacak 3",    new Vector3(6.5f, 2.5f, 2.5f),   new Vector3(1.2f, 5, 1.2f), 1, leg: true),
-                    new LimbDef("Bacak 4",    new Vector3(6.5f, 2.5f, -2.5f),  new Vector3(1.2f, 5, 1.2f), 1, leg: true),
-                    new LimbDef("Göz Sapı",   new Vector3(0, 9.5f, 3), new Vector3(1.4f, 3, 1.4f), 1),
+                    new LimbDef("Kafa",          new Vector3(0, 7.7f, 7.2f),    new Vector3(4, 4, 4.5f), 2),
+                    new LimbDef("Sol Ön Pençe",  new Vector3(-3.7f, 8, 2.3f),   new Vector3(2.2f, 7, 2.2f), 2, arm: true),
+                    new LimbDef("Sağ Ön Pençe",  new Vector3(3.7f, 8, 2.3f),    new Vector3(2.2f, 7, 2.2f), 2, arm: true),
+                    new LimbDef("Sol Arka Bacak",new Vector3(-3, 5.8f, -5.2f),  new Vector3(2.6f, 6, 2.6f), 3, leg: true),
+                    new LimbDef("Sağ Arka Bacak",new Vector3(3, 5.8f, -5.2f),   new Vector3(2.6f, 6, 2.6f), 3, leg: true),
                 },
             },
             new KaijuDef
             {
-                name = "ÇOKKOLLU", col = new Color(0.4f, 0.25f, 0.5f), col2 = new Color(0.85f, 0.55f, 0.8f),
-                hp = 6500, speed = 2.2f, reach = 12f, atkDmg = 55, atkCd = 2.2f, bodyR = 5f,
-                bodyPos = new Vector3(0, 12, 0), bodySize = new Vector3(8, 9, 8),
+                name = "GÖZCÜ", col = new Color(0.4f, 0.25f, 0.5f), col2 = new Color(0.85f, 0.55f, 0.8f),
+                hp = 8000, speed = 2.2f, reach = 11f, atkDmg = 80, atkCd = 3f, bodyR = 4.5f, height = 22f,
+                bodyPos = new Vector3(0, 12, 0), bodySize = new Vector3(5.5f, 8, 3.5f),
                 limbs = new[]
                 {
-                    new LimbDef("Dokunaç 1", new Vector3(-4.5f, 4.5f, 3),  new Vector3(1.8f, 9, 1.8f), 2, leg: true),
-                    new LimbDef("Dokunaç 2", new Vector3(4.5f, 4.5f, 3),   new Vector3(1.8f, 9, 1.8f), 2, leg: true),
-                    new LimbDef("Dokunaç 3", new Vector3(-4.5f, 4.5f, -3), new Vector3(1.8f, 9, 1.8f), 2, leg: true),
-                    new LimbDef("Dokunaç 4", new Vector3(4.5f, 4.5f, -3),  new Vector3(1.8f, 9, 1.8f), 2, leg: true),
-                    new LimbDef("Kol Dokunaç Sol", new Vector3(-6, 13, 2), new Vector3(1.4f, 8, 1.4f), 2, arm: true),
-                    new LimbDef("Kol Dokunaç Sağ", new Vector3(6, 13, 2),  new Vector3(1.4f, 8, 1.4f), 2, arm: true),
-                    new LimbDef("Taç",       new Vector3(0, 18, 0),       new Vector3(5, 3, 5),       3),
+                    new LimbDef("Kafa",      new Vector3(0, 20.5f, 0),     new Vector3(3.5f, 3.5f, 3.5f), 2),
+                    new LimbDef("Sol Kol",   new Vector3(-3.5f, 14.8f, 0), new Vector3(2, 8, 2),     2, arm: true),
+                    new LimbDef("Sağ Kol",   new Vector3(3.5f, 14.8f, 0),  new Vector3(2, 8, 2),     2, arm: true),
+                    new LimbDef("Sol Bacak", new Vector3(-1.8f, 6, 0),     new Vector3(2.4f, 9, 2.4f), 3, leg: true),
+                    new LimbDef("Sağ Bacak", new Vector3(1.8f, 6, 0),      new Vector3(2.4f, 9, 2.4f), 3, leg: true),
                 },
             },
         };

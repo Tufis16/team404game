@@ -46,12 +46,16 @@ namespace KaijuEkip
         Transform truckT;
         // kaiju
         GameObject kRoot; int kType = -1; Transform[] kPivot; Transform kBody; float kYaw; Vector3 kPos; float kScale = 1;
+        // modelli kaiju: animasyon + kemiğe bağlı isabet kutuları
+        bool kModel; KEAnim kAnim; Transform[] kLimbBone; float kLastWalk, kAtkPrev, kMoveRate, kAge;
+        class KSeg { public Transform a, b, col; public float thick; public int limb; }
+        readonly List<KSeg> kSegs = new List<KSeg>();
         // parçalar, kan, roketler, avatarlar
         class PView { public GameObject go; public BoxCollider col; public Vector3 tp; public Quaternion tr; public Vector3 size; public byte tier; public Renderer cutFace; }
         readonly Dictionary<int, PView> pv = new Dictionary<int, PView>();
         readonly Dictionary<int, Transform> bv = new Dictionary<int, Transform>();
         readonly List<Transform> rv = new List<Transform>();
-        class AView { public GameObject go; public Transform body, tool; public LineRenderer beam; public TextMesh label; public Vector3 tp; public float tyaw; }
+        class AView { public GameObject go; public Transform body, tool; public LineRenderer beam; public TextMesh label; public Vector3 tp; public float tyaw; public KEAnim anim; public Vector3 lastPos; public float spd; }
         readonly AView[] av = new AView[KE.MAX_PLAYERS];
         // efekt parçacıkları
         class Pt { public Transform t; public Vector3 v; public float life, max; public Vector3 s0; public bool grow; }
@@ -75,7 +79,7 @@ namespace KaijuEkip
             cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = RenderSettings.fogColor;
             BuildPlayer();
             BuildScreen();
-            BuildCity(7);
+            BuildCity();
             net.OnStartGame += StartGame;
             net.OnSnap += s => { V = s; hasV = true; };
             net.OnStruct += m => ApplyStruct(m.hp);
@@ -248,75 +252,52 @@ namespace KaijuEkip
         }
 
         // ================= ŞEHİR =================
-        void BuildCity(long seed)
+        /// <summary>Sahnedeki şehri (KECityScene) oyuna bağlar. Sahnede yoksa sabit tohumla kurar (her makinede aynı).
+        /// Her yeni oyunda parçalar yerlerine döner; şehir yeniden kurulmaz.</summary>
+        void BuildCity()
         {
-            if (cityRoot) Destroy(cityRoot);
             foreach (var g in ghosts.Values) if (g) Destroy(g); ghosts.Clear();
-            city = KECity.Make(seed, KEAssets.Kit);
-            cityRoot = new GameObject("Şehir");
-            var root = cityRoot.transform;
-            float W = KE.BOUND * 2 + 400;
-            Prim(PrimitiveType.Cube, root, "Zemin", new Vector3(0, -0.5f, 0), new Vector3(W, 1, W), new Color(0.12f, 0.12f, 0.125f), true);
-            int mid = KE.GRID / 2;
-            for (int bx = 0; bx < KE.GRID; bx++)
-                for (int bz = 0; bz < KE.GRID; bz++)
-                {
-                    float cx = (bx - mid) * KE.CELL, cz = (bz - mid) * KE.CELL;
-                    bool plaza = bx == mid && bz == mid;
-                    Prim(PrimitiveType.Cube, root, "Kaldırım", new Vector3(cx, 0.05f, cz), new Vector3(KE.BLOCK + 4, 0.1f, KE.BLOCK + 4), plaza ? new Color(0.24f, 0.23f, 0.21f) : new Color(0.2f, 0.2f, 0.2f));
-                    if (!plaza) Prim(PrimitiveType.Cube, root, "Avlu", new Vector3(cx, 0.06f, cz), new Vector3(KE.BLOCK - 2, 0.1f, KE.BLOCK - 2), new Color(0.16f, 0.18f, 0.14f));
-                }
-            for (int i = 0; i <= KE.GRID; i++)
+            var cs = KECityScene.Find();
+            if (!cs)
             {
-                float o = (i - KE.GRID * 0.5f) * KE.CELL, L = KE.GRID * KE.CELL;
-                Prim(PrimitiveType.Cube, root, "Çizgi", new Vector3(o, 0.01f, 0), new Vector3(0.25f, 0.02f, L), new Color(0.35f, 0.3f, 0.12f));
-                Prim(PrimitiveType.Cube, root, "Çizgi", new Vector3(0, 0.01f, o), new Vector3(L, 0.02f, 0.25f), new Color(0.35f, 0.3f, 0.12f));
+                var go = new GameObject("Şehir (kodla kuruldu)");
+                cs = KECityBuilder.Build(KECity.Make(7, KEAssets.Kit), 7, go.transform);
             }
-            // şehir dışı: uzak siluet binalar (katalogdaki hazır binalar, yoksa küp)
-            var rr = new System.Random((int)(seed & 0xffff) + 5);
-            var gS = Group(root, "Siluet");
-            for (int i = 0; i < 40; i++)
+            cityRoot = cs.gameObject;
+            city = cs.City;
+            var ps = cs.Pieces;
+            if (sv == null || sv.Length != ps.Length)
             {
-                float a = i / 40f * Mathf.PI * 2 + (float)rr.NextDouble() * 0.1f, d = KE.HALF + 55 + (float)rr.NextDouble() * 50;
-                var p = new Vector3(Mathf.Cos(a) * d, 0, Mathf.Sin(a) * d);
-                var holder = Group(gS, "Siluet " + i); holder.position = p; holder.rotation = Quaternion.Euler(0, rr.Next(4) * 90, 0);
-                if (!KEAssets.SpawnBig(rr.Next(100), holder, out _))
-                {
-                    float h = 15 + (float)rr.NextDouble() * 40, w = 14 + (float)rr.NextDouble() * 18;
-                    Prim(PrimitiveType.Cube, holder, "Siluet", new Vector3(0, h * 0.5f, 0), new Vector3(w, h, w), new Color(0.09f, 0.09f, 0.1f));
-                }
+                sv = new SView[ps.Length];
+                for (int i = 0; i < ps.Length; i++) sv[i] = AdoptPiece(city.s[i], ps[i]);
             }
-            // binalar: kat döşemeleri + çatı (kırılmaz), duvarlar ayrı parçalar
-            var gB = Group(root, "Binalar");
-            foreach (var b in city.b)
+            for (int i = 0; i < sv.Length; i++)
             {
-                var bt = Group(gB, "Bina " + b.id); bt.position = b.pos;
-                for (int f = 1; f <= b.floors; f++)
-                {
-                    bool roof = f == b.floors;
-                    Prim(PrimitiveType.Cube, bt, roof ? "Çatı" : "Döşeme", new Vector3(0, f * KE.WALL - (roof ? 0 : 0.1f), 0),
-                        new Vector3(b.size.x - 0.1f, roof ? 0.3f : 0.2f, b.size.z - 0.1f), roof ? b.col * 0.6f : new Color(0.25f, 0.24f, 0.22f), true);
-                }
-                Prim(PrimitiveType.Cube, bt, "İç", new Vector3(0, b.size.y * 0.5f, 0), new Vector3(b.size.x - 0.6f, b.size.y - 0.2f, b.size.z - 0.6f), new Color(0.06f, 0.06f, 0.06f));
+                var v = sv[i];
+                v.root.position = v.d.pos; v.root.rotation = Quaternion.Euler(0, v.d.rot, 0);
+                v.tp = v.d.pos; v.tr = v.root.rotation; v.home = true; v.last = 0; v.rb = 0;
+                if (!v.root.gameObject.activeSelf) v.root.gameObject.SetActive(true);
             }
-            // parçalar
-            sv = new SView[city.s.Count];
-            var gP = Group(root, "Parçalar");
-            for (int i = 0; i < city.s.Count; i++) sv[i] = BuildPiece(city.s[i], gP);
             shp = new byte[city.s.Count]; for (int i = 0; i < shp.Length; i++) shp[i] = 255;
-            BuildTruck(root);
+            ApplyStruct(shp);
+            truckT = cs.truck;
+            if (truckT && !truckT.GetComponent<KETag>())
+            {
+                var tag = truckT.gameObject.AddComponent<KETag>(); tag.kind = KETag.TRUCK;
+                var lbl = new GameObject("Yazı"); lbl.transform.SetParent(truckT, false); lbl.transform.localPosition = new Vector3(0, 5.2f, 0);
+                var tm = MakeText(lbl); tm.text = "KAMYON\n[E] DÜKKAN"; tm.anchor = TextAnchor.MiddleCenter; tm.alignment = TextAlignment.Center;
+                tm.characterSize = 0.12f; tm.fontSize = 48; tm.color = new Color(0.5f, 1f, 0.55f);
+                lbl.AddComponent<KEBillboard>();
+            }
         }
 
-        SView BuildPiece(SData d, Transform parent)
+        SView AdoptPiece(SData d, KEPiece p)
         {
-            var v = new SView { d = d, home = true };
-            v.root = Group(parent, KE.SNAME[(int)d.k] + " " + d.id);
-            v.root.position = d.pos; v.root.rotation = Quaternion.Euler(0, d.rot, 0);
-            var tag = v.root.gameObject.AddComponent<KETag>(); tag.kind = KETag.STRUCT; tag.id = d.id;
-            v.col = v.root.gameObject.AddComponent<BoxCollider>();
-            v.col.size = d.size;
-            v.vis = Group(v.root, "Görüntü");
-            if (!KEAssets.SpawnPiece(d, v.vis)) BuildPiecePrim(d, v.vis);
+            var v = new SView { d = d, home = true, root = p.transform };
+            var tag = p.GetComponent<KETag>(); if (!tag) tag = p.gameObject.AddComponent<KETag>();
+            tag.kind = KETag.STRUCT; tag.id = d.id;
+            v.col = p.GetComponent<BoxCollider>(); if (!v.col) { v.col = p.gameObject.AddComponent<BoxCollider>(); v.col.size = d.size; }
+            v.vis = p.transform.Find("Görüntü"); if (!v.vis) v.vis = p.transform;
             v.rs = v.vis.GetComponentsInChildren<Renderer>();
             v.cols = new Color[v.rs.Length];
             for (int i = 0; i < v.rs.Length; i++)
@@ -324,63 +305,10 @@ namespace KaijuEkip
                 var m = v.rs[i].sharedMaterial;
                 v.cols[i] = m && m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : m && m.HasProperty("_Color") ? m.color : Color.white;
             }
-            v.tp = d.pos; v.tr = v.root.rotation;
+            v.tp = d.pos; v.tr = Quaternion.Euler(0, d.rot, 0);
             return v;
         }
-        /// <summary>Model yoksa prototip görüntü (merkez orijinde).</summary>
-        void BuildPiecePrim(SData d, Transform t)
-        {
-            var s = d.size; var c = d.col3; float by = -s.y * 0.5f;
-            switch (d.k)
-            {
-                case SKind.Duvar:
-                    {
-                        int type = d.v % 8;
-                        Prim(PrimitiveType.Cube, t, "Duvar", Vector3.zero, s, c);
-                        if (type == 1 || type == 2)
-                            Prim(PrimitiveType.Cube, t, "Pencere", new Vector3(0, 0.2f, s.z * 0.5f + 0.01f), new Vector3(1.3f, 1.4f, 0.04f), type == 1 ? new Color(0.95f, 0.78f, 0.4f) : new Color(0.12f, 0.15f, 0.18f), false, type == 1);
-                        else if (type >= 3)
-                            Prim(PrimitiveType.Cube, t, "Kapı", new Vector3(0, -0.3f, s.z * 0.5f + 0.01f), new Vector3(1.2f, 2.3f, 0.04f), new Color(0.12f, 0.09f, 0.07f));
-                        break;
-                    }
-                case SKind.Lamba:
-                    Prim(PrimitiveType.Cylinder, t, "Direk", Vector3.zero, new Vector3(0.18f, s.y * 0.5f, 0.18f), new Color(0.22f, 0.23f, 0.24f));
-                    Prim(PrimitiveType.Cube, t, "Ampul", new Vector3(0, s.y * 0.5f - 0.2f, 0.5f), new Vector3(0.4f, 0.15f, 0.9f), new Color(1f, 0.85f, 0.5f), false, true);
-                    break;
-                case SKind.Trafik:
-                    Prim(PrimitiveType.Cylinder, t, "Direk", Vector3.zero, new Vector3(0.16f, s.y * 0.5f, 0.16f), new Color(0.2f, 0.2f, 0.2f));
-                    Prim(PrimitiveType.Cube, t, "Lamba", new Vector3(0, s.y * 0.5f - 0.6f, 0), new Vector3(0.35f, 1f, 0.35f), new Color(0.1f, 0.1f, 0.1f));
-                    Prim(PrimitiveType.Cube, t, "Kırmızı", new Vector3(0, s.y * 0.5f - 0.35f, 0.18f), new Vector3(0.2f, 0.2f, 0.02f), new Color(1f, 0.2f, 0.15f), false, true);
-                    break;
-                case SKind.Cop:
-                    Prim(PrimitiveType.Cylinder, t, "Teneke", Vector3.zero, new Vector3(s.x, s.y * 0.5f, s.z), new Color(0.25f, 0.32f, 0.26f));
-                    break;
-                case SKind.Konteyner:
-                    Prim(PrimitiveType.Cube, t, "Konteyner", Vector3.zero, s, new Color(0.2f, 0.35f, 0.25f));
-                    break;
-                case SKind.Durak:
-                    Prim(PrimitiveType.Cube, t, "Çatı", new Vector3(0, s.y * 0.5f - 0.1f, 0), new Vector3(s.x, 0.15f, s.z), new Color(0.3f, 0.3f, 0.32f));
-                    Prim(PrimitiveType.Cube, t, "Arka", new Vector3(0, 0, -s.z * 0.45f), new Vector3(s.x, s.y, 0.08f), new Color(0.5f, 0.6f, 0.65f));
-                    Prim(PrimitiveType.Cube, t, "Bank", new Vector3(0, by + 0.45f, -s.z * 0.2f), new Vector3(s.x * 0.8f, 0.1f, 0.5f), new Color(0.38f, 0.27f, 0.18f));
-                    break;
-                case SKind.Bariyer:
-                    Prim(PrimitiveType.Cylinder, t, "Bariyer", Vector3.zero, new Vector3(s.x, s.y * 0.5f, s.z), new Color(0.9f, 0.45f, 0.1f));
-                    break;
-                default:
-                    {
-                        var rc = new System.Random(d.id); var car = new Color((float)rc.NextDouble() * 0.5f + 0.2f, (float)rc.NextDouble() * 0.4f + 0.15f, (float)rc.NextDouble() * 0.4f + 0.15f);
-                        Prim(PrimitiveType.Cube, t, "Gövde", new Vector3(0, by + s.y * 0.35f, 0), new Vector3(s.x, s.y * 0.45f, s.z), car);
-                        Prim(PrimitiveType.Cube, t, "Kabin", new Vector3(0, by + s.y * 0.78f, -s.z * 0.05f), new Vector3(s.x * 0.85f, s.y * 0.42f, s.z * 0.55f), car * 0.8f);
-                        Prim(PrimitiveType.Cube, t, "Cam", new Vector3(0, by + s.y * 0.8f, s.z * 0.23f), new Vector3(s.x * 0.8f, s.y * 0.3f, 0.03f), new Color(0.12f, 0.15f, 0.18f));
-                        for (int i = 0; i < 4; i++)
-                        {
-                            var w = Prim(PrimitiveType.Cylinder, t, "Teker", new Vector3((i % 2 == 0 ? -1 : 1) * s.x * 0.45f, by + 0.35f, (i < 2 ? 1 : -1) * s.z * 0.3f), new Vector3(0.7f, 0.15f, 0.7f), new Color(0.06f, 0.06f, 0.06f));
-                            w.transform.localRotation = Quaternion.Euler(0, 0, 90);
-                        }
-                        break;
-                    }
-            }
-        }
+
         /// <summary>Sunucudan parça durumları: 0 = kopmuş, 1..255 = yerinde + can.</summary>
         void ApplyStruct(byte[] hp)
         {
@@ -473,47 +401,12 @@ namespace KaijuEkip
             return best;
         }
 
-        void BuildTruck(Transform root)
-        {
-            truckT = Group(root, "Çöp Kamyonu");
-            truckT.position = city.truckPos; truckT.rotation = Quaternion.Euler(0, city.truckYaw, 0);
-            var tag = truckT.gameObject.AddComponent<KETag>(); tag.kind = KETag.TRUCK;
-            {
-                Color body = new Color(0.25f, 0.38f, 0.22f), dark = new Color(0.08f, 0.08f, 0.08f);
-                Prim(PrimitiveType.Cube, truckT, "Şasi", new Vector3(0, 0.9f, 0), new Vector3(3.0f, 0.5f, 9f), dark, true);
-                Prim(PrimitiveType.Cube, truckT, "Kabin", new Vector3(0, 2.3f, 3.3f), new Vector3(3.2f, 2.4f, 2.2f), body, true);
-                Prim(PrimitiveType.Cube, truckT, "Cam", new Vector3(0, 2.8f, 4.42f), new Vector3(2.8f, 0.9f, 0.05f), new Color(0.15f, 0.2f, 0.22f));
-                Prim(PrimitiveType.Cube, truckT, "Far", new Vector3(-1.1f, 1.6f, 4.42f), new Vector3(0.4f, 0.25f, 0.05f), new Color(1f, 0.95f, 0.7f), false, true);
-                Prim(PrimitiveType.Cube, truckT, "Far", new Vector3(1.1f, 1.6f, 4.42f), new Vector3(0.4f, 0.25f, 0.05f), new Color(1f, 0.95f, 0.7f), false, true);
-                var bc = KESim.BED_C; var bs = KESim.BED_S;
-                Prim(PrimitiveType.Cube, truckT, "Kasa Taban", new Vector3(0, 1.2f, bc.z), new Vector3(bs.x, 0.2f, bs.z), new Color(0.2f, 0.2f, 0.18f), true);
-                Prim(PrimitiveType.Cube, truckT, "Kasa Sol", new Vector3(-bs.x * 0.5f, 2.1f, bc.z), new Vector3(0.15f, 1.8f, bs.z), body, true);
-                Prim(PrimitiveType.Cube, truckT, "Kasa Sağ", new Vector3(bs.x * 0.5f, 2.1f, bc.z), new Vector3(0.15f, 1.8f, bs.z), body, true);
-                Prim(PrimitiveType.Cube, truckT, "Kasa Ön", new Vector3(0, 2.1f, bc.z + bs.z * 0.5f), new Vector3(bs.x, 1.8f, 0.15f), body, true);
-                Prim(PrimitiveType.Cube, truckT, "Şerit", new Vector3(-bs.x * 0.5f - 0.08f, 2.4f, bc.z), new Vector3(0.02f, 0.25f, bs.z), new Color(0.9f, 0.7f, 0.1f), false, true);
-                Prim(PrimitiveType.Cube, truckT, "Şerit", new Vector3(bs.x * 0.5f + 0.08f, 2.4f, bc.z), new Vector3(0.02f, 0.25f, bs.z), new Color(0.9f, 0.7f, 0.1f), false, true);
-                for (int i = 0; i < 6; i++)
-                {
-                    float z = i < 2 ? 3f : i < 4 ? -1.5f : -3.6f; float x = i % 2 == 0 ? -1.55f : 1.55f;
-                    var w = Prim(PrimitiveType.Cylinder, truckT, "Teker", new Vector3(x, 0.55f, z), new Vector3(1.1f, 0.2f, 1.1f), dark);
-                    w.transform.localRotation = Quaternion.Euler(0, 0, 90);
-                }
-            }
-            // satış alanı işareti
-            var bc2 = KESim.BED_C;
-            Prim(PrimitiveType.Cube, truckT, "Satış Işığı", new Vector3(0, 1.32f, bc2.z), new Vector3(KESim.BED_S.x - 0.4f, 0.02f, KESim.BED_S.z - 0.4f), new Color(0.15f, 0.45f, 0.2f), false, true);
-            var lbl = new GameObject("Yazı"); lbl.transform.SetParent(truckT, false); lbl.transform.localPosition = new Vector3(0, 5.2f, 0);
-            var tm = MakeText(lbl); tm.text = "KAMYON\n[E] DÜKKAN"; tm.anchor = TextAnchor.MiddleCenter; tm.alignment = TextAlignment.Center;
-            tm.characterSize = 0.12f; tm.fontSize = 48; tm.color = new Color(0.5f, 1f, 0.55f);
-            lbl.AddComponent<KEBillboard>();
-        }
-
         // ================= OYUN BAŞLAT / BİTİR =================
         void StartGame(KStartMsg m)
         {
             me = m.you; hasV = false;
             ClearDynamic();
-            BuildCity(m.seed);
+            BuildCity();
             inGame = true; paused = false; shopOpen = false; bigMap = false;
             cc.enabled = false;
             playerGo.transform.position = city.spawns[me % city.spawns.Length] + Vector3.up * 0.2f;
@@ -535,7 +428,9 @@ namespace KaijuEkip
         }
         void ClearDynamic()
         {
+            if (kAnim != null) { kAnim.Destroy(); kAnim = null; }
             if (kRoot) Destroy(kRoot); kType = -1;
+            for (int i = 0; i < av.Length; i++) if (av[i] != null && av[i].anim != null) av[i].anim.Destroy();
             foreach (var p in pv.Values) if (p.go) Destroy(p.go); pv.Clear();
             foreach (var b in bv.Values) if (b) Destroy(b.gameObject); bv.Clear();
             foreach (var r in rv) if (r) Destroy(r.gameObject); rv.Clear();
@@ -937,7 +832,18 @@ namespace KaijuEkip
                 var A = av[i]; A.go.SetActive(true);
                 A.go.transform.position = Vector3.Lerp(A.go.transform.position, p.pos, a);
                 A.go.transform.rotation = Quaternion.Slerp(A.go.transform.rotation, Quaternion.Euler(0, p.yaw, 0), a);
-                A.body.localRotation = Quaternion.Slerp(A.body.localRotation, p.down ? Quaternion.Euler(-85, 0, 0) : Quaternion.identity, a);
+                bool animDown = false;
+                if (A.anim != null && A.anim.Valid)
+                {
+                    var hp = A.go.transform.position; hp.y = 0; var lp = A.lastPos; lp.y = 0;
+                    if (Time.deltaTime > 0) A.spd = Mathf.Lerp(A.spd, (hp - lp).magnitude / Time.deltaTime, 1 - Mathf.Exp(-8 * Time.deltaTime));
+                    A.lastPos = A.go.transform.position;
+                    if (p.down) animDown = A.anim.Play(false, 1, "dead", "death", "scared");
+                    else if (A.spd > 1.2f) A.anim.Play(true, Mathf.Clamp(A.spd / 6f, 0.6f, 1.4f), "run");
+                    else A.anim.Play(true, 1, "idle");
+                    A.anim.Update(Time.deltaTime);
+                }
+                A.body.localRotation = Quaternion.Slerp(A.body.localRotation, p.down && !animDown ? Quaternion.Euler(-85, 0, 0) : Quaternion.identity, a);
                 A.tool.localRotation = Quaternion.Euler(-p.pitch, 0, 0);
                 A.label.text = p.down ? Esc(p.name) + "\n<size=36>DÜŞTÜ · E</size>" : Esc(p.name);
                 bool beam = p.firing && p.wpn == (byte)Wpn.Lazer && !p.down;
@@ -985,7 +891,14 @@ namespace KaijuEkip
             A.go = new GameObject("Oyuncu " + i); A.go.transform.SetParent(dynRootT, false);
             A.body = Group(A.go.transform, "Gövde");
             Color suit = new Color(0.65f, 0.4f, 0.15f), band = KE.PCOL[i % 4];
-            if (!KEAssets.SpawnAvatar(i, A.body))
+            var model = KEAssets.SpawnAvatar(i, A.body);
+            if (model)
+            {
+                var clips = KEAssets.AvatarClips(i);
+                var an = model.GetComponentInChildren<Animator>();
+                if (clips != null && clips.Length > 0 && an) { A.anim = new KEAnim(an, clips); A.anim.Play(true, 1, "idle"); }
+            }
+            else
             {
                 Prim(PrimitiveType.Capsule, A.body, "Tulum", new Vector3(0, 0.85f, 0), new Vector3(0.7f, 0.85f, 0.6f), suit);
                 Prim(PrimitiveType.Cube, A.body, "Kask", new Vector3(0, 1.62f, 0), new Vector3(0.48f, 0.42f, 0.48f), new Color(0.75f, 0.75f, 0.72f));
@@ -1009,9 +922,14 @@ namespace KaijuEkip
             var K = V.kaiju;
             if (!K.alive) { if (kRoot && kRoot.activeSelf) kRoot.SetActive(false); return; }
             if (!kRoot || kType != K.type) { BuildKaiju(K.type); kPos = K.pos; kYaw = K.yaw; }
-            if (!kRoot.activeSelf) { kRoot.SetActive(true); kPos = K.pos; kYaw = K.yaw; }
+            if (!kRoot.activeSelf)
+            {
+                if (kModel) BuildKaiju(K.type);   // kopan kemikler sıfır ölçekte kaldı: modeli tazele
+                kRoot.SetActive(true); kPos = K.pos; kYaw = K.yaw;
+            }
             kPos = Vector3.Lerp(kPos, K.pos, a); kYaw = Mathf.LerpAngle(kYaw, K.yaw, a); kScale = Mathf.Lerp(kScale, K.scale, a);
             var D = Kaijus.ALL[K.type];
+            if (kModel) { UpdateKaijuModel(dt, K, D); return; }
             float w = K.walk * 2.2f;
             kRoot.transform.position = kPos + Vector3.up * Mathf.Abs(Mathf.Sin(w)) * 0.35f * kScale;
             kRoot.transform.rotation = Quaternion.Euler(0, kYaw, Mathf.Sin(w) * 2);
@@ -1032,10 +950,14 @@ namespace KaijuEkip
         }
         void BuildKaiju(int type)
         {
+            if (kAnim != null) { kAnim.Destroy(); kAnim = null; }
             if (kRoot) Destroy(kRoot);
             kType = type; var D = Kaijus.ALL[type];
             kRoot = new GameObject("Kaiju " + D.name);
             var t = kRoot.transform;
+            kModel = false; kSegs.Clear();
+            var M = KEAssets.KaijuModel(type);
+            if (M != null && BuildKaijuModel(t, D, M)) return;
             var body = Prim(PrimitiveType.Cube, t, "Gövde", D.bodyPos, D.bodySize, D.col, true);
             body.GetComponent<Collider>().isTrigger = true;
             var bt = body.AddComponent<KETag>(); bt.kind = KETag.BODY; bt.id = -1;
@@ -1060,6 +982,113 @@ namespace KaijuEkip
             Vector3 c0 = headIdx >= 0 ? Vector3.zero : D.bodyPos; Vector3 sz = headIdx >= 0 ? D.limbs[headIdx].size : D.bodySize;
             for (int s = -1; s <= 1; s += 2)
                 Prim(PrimitiveType.Cube, eyeParent, "Göz", c0 + new Vector3(s * sz.x * 0.25f, sz.y * 0.15f, sz.z * 0.5f + 0.05f), new Vector3(sz.x * 0.18f, sz.y * 0.12f, 0.1f), new Color(1f, 0.85f, 0.2f), false, true);
+        }
+
+        /// <summary>Katalogdaki iskeletli modelle kaiju. Uzuvlar en yakın kemiğe bağlanır.</summary>
+        bool BuildKaijuModel(Transform t, KaijuDef D, KECatalog.AnimModel M)
+        {
+            var inst = KEAssets.SpawnRigged(M.model, t, D.height, M.yaw);
+            if (!inst) return false;
+            var bones = new List<Transform>();
+            foreach (var sm in inst.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                foreach (var b in sm.bones) if (b && !bones.Contains(b)) bones.Add(b);
+            var an = inst.GetComponentInChildren<Animator>(); if (!an) an = inst.AddComponent<Animator>();
+            kAnim = new KEAnim(an, M.clips);
+            if (kAnim.Valid && !kAnim.Play(true, 1, "idle")) { if (M.clips.Length > 0) kAnim.Play(M.clips[0], false, 0); }
+            if (kAnim.Valid) kAnim.Update(0);
+            kModel = true; kLastWalk = 0; kAtkPrev = 0; kAge = 0;
+            kLimbBone = new Transform[D.limbs.Length];
+            if (bones.Count == 0)
+            {   // iskelet yok: tek gövde kutusu
+                var g = Prim(PrimitiveType.Cube, t, "İsabet Gövde", D.bodyPos, D.bodySize, Color.white, true);
+                g.GetComponent<Renderer>().enabled = false; g.GetComponent<Collider>().isTrigger = true;
+                var tg = g.AddComponent<KETag>(); tg.kind = KETag.BODY; tg.id = -1; kBody = g.transform;
+                return true;
+            }
+            var set = new HashSet<Transform>(bones);
+            int Desc(Transform b) { int n = 0; foreach (var o in bones) if (o != b && o.IsChildOf(b)) n++; return n; }
+            var chosen = new List<Transform>();
+            for (int i = 0; i < D.limbs.Length; i++)
+            {
+                var L = D.limbs[i]; Transform best = null; float bd = float.MaxValue;
+                foreach (var b in bones)
+                {
+                    bool clash = false;
+                    foreach (var c in chosen) if (b.IsChildOf(c) || c.IsChildOf(b)) { clash = true; break; }
+                    if (clash || Desc(b) > bones.Count * 0.45f) continue;
+                    var p = t.InverseTransformPoint(b.position);
+                    if (Mathf.Abs(L.pos.x) > 1 && (Mathf.Sign(p.x) != Mathf.Sign(L.pos.x) || Mathf.Abs(p.x) < 0.25f)) continue;
+                    float d = (p - L.pos).sqrMagnitude;
+                    if (d < bd) { bd = d; best = b; }
+                }
+                kLimbBone[i] = best; if (best) chosen.Add(best);
+            }
+            // isabet kutuları: kemikten çocuğuna uzanan kutular
+            float minLen = D.height * 0.015f;
+            foreach (var b in bones)
+                foreach (Transform c in b)
+                {
+                    if (!set.Contains(c)) continue;
+                    float len = (c.position - b.position).magnitude; if (len < minLen) continue;
+                    int limb = -1;
+                    for (int i = 0; i < kLimbBone.Length; i++) if (kLimbBone[i] && b.IsChildOf(kLimbBone[i])) { limb = i; break; }
+                    var sz = limb >= 0 ? D.limbs[limb].size : D.bodySize;
+                    var g = new GameObject(limb >= 0 ? "İsabet " + D.limbs[limb].name : "İsabet Gövde");
+                    g.transform.SetParent(t, false);
+                    var bc = g.AddComponent<BoxCollider>(); bc.isTrigger = true;
+                    var tg = g.AddComponent<KETag>(); tg.kind = limb >= 0 ? KETag.LIMB : KETag.BODY; tg.id = limb;
+                    kSegs.Add(new KSeg { a = b, b = c, col = g.transform, thick = Mathf.Min(sz.x, sz.z) * (limb >= 0 ? 1f : 0.7f), limb = limb });
+                    if (limb < 0 && !kBody) kBody = g.transform;
+                }
+            UpdateKaijuSegs(~0);
+            return true;
+        }
+
+        void UpdateKaijuModel(float dt, KKaijuSnap K, KaijuDef D)
+        {
+            kAge += dt;
+            kRoot.transform.position = kPos;
+            kRoot.transform.rotation = Quaternion.Euler(0, kYaw, 0);
+            kRoot.transform.localScale = Vector3.one * kScale;
+            if (dt > 0) kMoveRate = Mathf.Lerp(kMoveRate, Mathf.Max(0, K.walk - kLastWalk) / dt, 1 - Mathf.Exp(-4 * dt));
+            kLastWalk = K.walk;
+            if (kAnim != null && kAnim.Valid)
+            {
+                if (K.atk > 0.01f && kAtkPrev <= 0.01f)
+                {
+                    var c = kAnim.Find("heavy attack", "sweeping attack", "slash", "front attack", "bite", "attack");
+                    var alt = kAnim.Find("bite", "sweeping", "front attack", "attack");
+                    if (alt && Random.value < 0.4f) c = alt;
+                    if (c) kAnim.Play(c, false, 1, true, 0.15f);
+                }
+                else if (K.atk <= 0.01f && (kAnim.Current == null || !kAnim.Current.name.ToLowerInvariant().Contains("attack") && !kAnim.Current.name.ToLowerInvariant().Contains("bite") || kAnim.Time01 >= 0.98f))
+                {
+                    if (kAge < 2.5f && kAnim.Play(false, 1, "roar")) { }
+                    else if (kMoveRate > 0.15f) kAnim.Play(true, Mathf.Clamp(kMoveRate / 0.9f, 0.6f, 1.6f), "walk cuadru", "walk quadru", "walk", "run");
+                    else kAnim.Play(true, 1, "idle");
+                }
+                kAtkPrev = K.atk;
+                kAnim.Update(dt);
+            }
+            for (int i = 0; i < kLimbBone.Length; i++)
+                if (kLimbBone[i] && (K.mask & (1 << i)) == 0) kLimbBone[i].localScale = Vector3.zero;   // kopan uzuv
+            UpdateKaijuSegs(K.mask);
+        }
+
+        void UpdateKaijuSegs(int mask)
+        {
+            float inv = 1f / Mathf.Max(0.01f, kRoot.transform.lossyScale.x);
+            foreach (var s in kSegs)
+            {
+                bool on = s.limb < 0 || (mask & (1 << s.limb)) != 0;
+                if (s.col.gameObject.activeSelf != on) s.col.gameObject.SetActive(on);
+                if (!on) continue;
+                var pa = s.a.position; var pb = s.b.position; var d = pb - pa;
+                float len = d.magnitude;
+                s.col.position = (pa + pb) * 0.5f;
+                if (len > 1e-4f) s.col.rotation = Quaternion.LookRotation(d / len, kRoot.transform.up);
+                s.col.localScale = new Vector3(s.thick, s.thick, len * inv + s.thick * 0.3f);
+            }
         }
 
         // ================= EFEKTLER =================

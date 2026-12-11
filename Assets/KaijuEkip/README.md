@@ -6,7 +6,10 @@ Ağ altyapısı Ters Tepki ile aynı: Mirror + FizzySteamworks (Steam) / KCP (ye
 
 ## Başlatma
 1. `Assets/KaijuEkip/KaijuEkip.unity` sahnesini aç. Sahne yoksa menüden **Kaiju Ekibi > Sahneyi Kur**.
-   Şehir, binalar ve objeler sahneye kaydedilmez, oyun açılınca tohumdan kurulur.
+   - Şehir sahnede hazır durur ("Şehir" nesnesi). Play'de yeniden kurulmaz.
+   - Sahnede şehir yoksa sahne açılınca kendiliğinden kurulur. Ardından sahneyi kaydet (Ctrl+S).
+   - Yeni bir şehir için: **Kaiju Ekibi > Şehri Sahneye Kur (yeni şehir)**.
+   - Parçaları (KEPiece) ve binaları (KEBuilding) elle taşıyabilir, kopyalayabilir, silebilirsin. Oyun sahnede ne varsa onu kullanır. Binaları döndürme.
 2. Play → **ODA KUR**. Steam kapalıysa KCP ile yerel oda açılır.
 3. İkinci oyuncu: ikinci kopya (build ya da ParrelSync) → kod kutusuna `localhost` → **KATIL**.
 
@@ -61,10 +64,19 @@ Modeller elle bağlanmaz. `Editor/KECatalogBuilder.cs` projedeki .fbx'leri tarar
 | Arabalar | Yolunda "car" geçen herhangi bir klasör (ör. `PSX_Style_Cars_by_GGBot_(August2023)`). Teker modelleri hariç |
 | Uzak siluet binalar | `URBAN/Buildings Prebuild` |
 | Oyuncular | `Characters_psx` tulumlu (`_HM`) karakterler |
-| Kaiju modelleri | `Assets/Kaijus/` (listeleniyor, oyuna bağlanması sırada) |
+| Kaiju modelleri | `Assets/kaiju*` klasörleri (ör. `kaijus_models`), ada göre sıralı: GRAVVOK, RAVENHIDE, Watcher (GÖZCÜ) |
+| Animasyonlu oyuncular | `Radiation Workers` paketi (idle/run/dead), yoksa Characters_psx tulumlular |
 
 Modellerin pivotları dağınık olduğu için `Game/KEAssets.cs` her modeli mesh sınırlarından ölçer ve ortalar. Duvarlar 3x3 m'ye, arabalar uzunlamasına oturtulur. Tek yüzlü duvarlar iki yüzlü çizilir.
 Bir türün modeli yoksa o tür küp/silindir prototip olarak görünür.
+
+### Kaijular
+- `KEData.cs` > `Kaijus.ALL`: sıra katalogdaki modellerle eşleşir. `height` = modelin boyu (m).
+- Uzuv konumları modelin dinlenme pozuna göre verilir. Oyunda her uzuv en yakın kemiğe bağlanır.
+- İsabet kutuları kemikleri izler. Uzuv kopunca o kemiğin ölçeği 0 yapılır, o kısım görünmez olur.
+- Animasyonlar klip adına göre seçilir: idle, walk (RAVENHIDE için dört ayaklı yürüyüş), attack/bite/slash, roar.
+- Watcher'da tek klip var ("all"). Model içe aktarma ayarlarındaki Animation sekmesinde klipleri bölüp adlandırırsan (idle, walk, attack…) katalog onları kendiliğinden kullanır.
+- Model yanlış yöne bakıyorsa `Resources/KECatalog` içinde o kaijunun `yaw` değerini değiştir.
 
 ## Kod (`Assets/KaijuEkip/Scripts/`)
 - `Data/KEData.cs`: sabitler, alet/yükseltme değerleri, kaiju türleri (uzuv listeleri).
