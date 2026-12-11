@@ -220,6 +220,15 @@ namespace KaijuEkip
             for (int i = 0; i < b.Count; i++) if (InBuilding(i, x, z, -0.2f) && b[i].size.y > g) g = b[i].size.y;
             return g;
         }
+        /// <summary>Altındaki zemin: yalnızca nesnenin ÜSTÜNDE olduğu çatılar sayılır (yanından çarpan çatıya ışınlanmaz).</summary>
+        public float GroundBelow(float x, float z, float bottom)
+        {
+            float g = 0;
+            for (int i = 0; i < b.Count; i++)
+                if (b[i].size.y > g && b[i].size.y <= bottom + 0.6f && InBuilding(i, x, z, -0.2f)) g = b[i].size.y;
+            return g;
+        }
+
         /// <summary>Nokta etrafındaki parçalar (yatay yarıçap + dikey aralık).</summary>
         public IEnumerable<int> Near(Vector3 p, float r, float y0 = -1, float y1 = 1000)
         {

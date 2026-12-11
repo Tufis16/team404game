@@ -314,7 +314,7 @@ namespace KaijuEkip
                     else
                     {
                         var target = hp_.pos + Vector3.up * (KE.P_EYE - 0.2f) + KE.Fwd(hp_.yaw, hp_.pitch) * (2.2f + PartReach(pt) * 0.55f);
-                        float floor = city.GroundAt(target.x, target.z) + HalfHeight(pt);
+                        float floor = city.GroundBelow(target.x, target.z, target.y - HalfHeight(pt)) + HalfHeight(pt);
                         if (target.y < floor) target.y = floor;
                         pt.vel = Vector3.ClampMagnitude((target - pt.pos) * 10f, 30f);
                         pt.pos += pt.vel * dt;
@@ -323,11 +323,17 @@ namespace KaijuEkip
                         continue;
                     }
                 }
+                var pp0 = pt.pos;
                 pt.vel.y -= 22f * dt;
                 pt.pos += pt.vel * dt;
                 if (!pt.grounded && pt.spin.sqrMagnitude > 0) pt.rot = Quaternion.Euler(pt.spin * dt) * pt.rot;
-                float g = city.GroundAt(pt.pos.x, pt.pos.z);
                 float hh = HalfHeight(pt);
+                {
+                    float rad = Mathf.Min(pt.size.x, pt.size.z) * 0.4f;
+                    int wb = WallHit(ref pt.pos, ref pt.vel, pp0, rad, pt.pos.y - hh, out var wat, out float wsp);
+                    if (wb >= 0 && wsp > 6) SmashWall(wb, wat, 1.2f + rad, 6 * pt.tier * wsp * 0.5f);
+                }
+                float g = city.GroundBelow(pt.pos.x, pt.pos.z, pt.pos.y - hh);
                 if (pt.pos.y - hh <= g)
                 {
                     if (!pt.grounded)
@@ -351,6 +357,43 @@ namespace KaijuEkip
                 if (pt.grounded && TrySell(pt)) parts.RemoveAt(n);
             }
         }
+        /// <summary>Hareket eden nesne bir binanın yan duvarına girdiyse dışarı iter, hızını yansıtır.
+        /// Dönen: bina indeksi (yoksa -1); hit = çarpma noktası, spd = çarpma anındaki yatay hız.</summary>
+        int WallHit(ref Vector3 pos, ref Vector3 vel, Vector3 p0, float rad, float bottom, out Vector3 hit, out float spd)
+        {
+            hit = pos; spd = 0;
+            for (int bi = 0; bi < city.b.Count; bi++)
+            {
+                var b = city.b[bi];
+                if (bottom >= b.size.y - 0.25f) continue;              // çatının üstünde
+                if (!city.InBuilding(bi, pos.x, pos.z, rad)) continue;
+                float hx = b.size.x * 0.5f + rad, hz = b.size.z * 0.5f + rad;
+                float dx0 = Mathf.Abs(p0.x - b.pos.x) - hx, dz0 = Mathf.Abs(p0.z - b.pos.z) - hz;
+                spd = new Vector2(vel.x, vel.z).magnitude;
+                if (dx0 > dz0)
+                {
+                    float sg = p0.x >= b.pos.x ? 1 : -1;
+                    pos.x = b.pos.x + sg * hx; vel.x = -vel.x * 0.3f; vel.z *= 0.6f;
+                    hit = new Vector3(b.pos.x + sg * b.size.x * 0.5f, pos.y, pos.z);
+                }
+                else
+                {
+                    float sg = p0.z >= b.pos.z ? 1 : -1;
+                    pos.z = b.pos.z + sg * hz; vel.z = -vel.z * 0.3f; vel.x *= 0.6f;
+                    hit = new Vector3(pos.x, pos.y, b.pos.z + sg * b.size.z * 0.5f);
+                }
+                return bi;
+            }
+            return -1;
+        }
+        /// <summary>Çarpma noktasındaki duvar parçalarına hasar (fırlatılan nesne binaya çarptı).</summary>
+        void SmashWall(int bi, Vector3 at, float r, float dmg, int except = -1)
+        {
+            foreach (int i in city.Near(at, r, at.y - r, at.y + r))
+                if (i != except && city.s[i].bld == bi && loose[i] == null) DamagePiece(i, dmg, at - (at - city.b[bi].pos).normalized);
+            Fx(FxK.Impact, at, Mathf.Min(3, r));
+        }
+
         void Impact(SPart pt, float speed)
         {
             float r = PartReach(pt) * 0.6f + 1.5f;
@@ -577,7 +620,7 @@ namespace KaijuEkip
                     {
                         float reach = Mathf.Max(d.size.x, Mathf.Max(d.size.y, d.size.z));
                         var target = hp_.pos + Vector3.up * (KE.P_EYE - 0.2f) + KE.Fwd(hp_.yaw, hp_.pitch) * (2.2f + reach * 0.55f);
-                        float floor = city.GroundAt(target.x, target.z) + HalfH(L.rot, d.size);
+                        float floor = city.GroundBelow(target.x, target.z, target.y - HalfH(L.rot, d.size)) + HalfH(L.rot, d.size);
                         if (target.y < floor) target.y = floor;
                         L.vel = Vector3.ClampMagnitude((target - L.pos) * 10f, 30f);
                         L.pos += L.vel * dt;
@@ -608,8 +651,17 @@ namespace KaijuEkip
                         L.vel = -L.vel * 0.25f + Vector3.up * 2; L.hitCd = 0.6f;
                     }
                 }
-                float g = city.GroundAt(L.pos.x, L.pos.z);
                 float hh = HalfH(L.rot, d.size);
+                {   // binanın yan duvarına çarpma
+                    float rad = Mathf.Min(d.size.x, d.size.z) * 0.4f;
+                    int wb = WallHit(ref L.pos, ref L.vel, p0, rad, L.pos.y - hh, out var wat, out float wsp);
+                    if (wb >= 0 && wsp > 6 && L.hitCd <= 0)
+                    {
+                        SmashWall(wb, wat, 1.2f + rad, KE.ThrowDmg(d.k, wsp) * 0.5f, i);
+                        L.hitCd = 0.3f; L.spin *= 0.5f;
+                    }
+                }
+                float g = city.GroundBelow(L.pos.x, L.pos.z, L.pos.y - hh);
                 if (L.pos.y - hh <= g)
                 {
                     if (!L.grounded)
