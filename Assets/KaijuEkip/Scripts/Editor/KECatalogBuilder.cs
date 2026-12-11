@@ -22,7 +22,14 @@ namespace KaijuEkip.EditorTools
         {
             EditorApplication.delayCall += () =>
             {
-                if (!AssetDatabase.LoadAssetAtPath<KECatalog>(PATH)) Build(false);
+                bool need = !AssetDatabase.LoadAssetAtPath<KECatalog>(PATH);
+                foreach (var p in AllModels())
+                {
+                    if (!KEModelImport.Relevant(p)) continue;
+                    var mi = AssetImporter.GetAtPath(p) as ModelImporter;
+                    if (mi && mi.userData != KEModelImport.VERSION) { need = true; break; }
+                }
+                if (need) Build(true);
             };
         }
 
@@ -65,6 +72,7 @@ namespace KaijuEkip.EditorTools
         public static void Build(bool log)
         {
             var all = AllModels();
+            KEModelImport.ReimportOld(all);   // doku/okunabilirlik ayarları için bir kerelik
             var cat = AssetDatabase.LoadAssetAtPath<KECatalog>(PATH);
             bool fresh = !cat;
             if (fresh)

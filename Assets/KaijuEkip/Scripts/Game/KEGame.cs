@@ -49,6 +49,10 @@ namespace KaijuEkip
         // modelli kaiju: animasyon + kemiğe bağlı isabet kutuları
         bool kModel; KEAnim kAnim; Transform[] kLimbBone; float kLastWalk, kAtkPrev, kMoveRate, kAge;
         class KSeg { public Transform a, b, col; public float thick; public int limb; }
+        // modelden kesilmiş uzuv mesh'leri (kaiju türü başına): [0..uzuv-1] uzuvlar, [n] gövde sol, [n+1] gövde sağ
+        class LimbMesh { public Mesh mesh; public Material[] mats; public Vector3 size, cap; }
+        static readonly Dictionary<int, LimbMesh[]> limbMeshes = new Dictionary<int, LimbMesh[]>();
+        static readonly Dictionary<int, Material> kaijuSkin = new Dictionary<int, Material>();
         readonly List<KSeg> kSegs = new List<KSeg>();
         // parçalar, kan, roketler, avatarlar
         class PView { public GameObject go; public BoxCollider col; public Vector3 tp; public Quaternion tr; public Vector3 size; public byte tier; public Renderer cutFace; }
@@ -872,7 +876,25 @@ namespace KaijuEkip
             var go = new GameObject("Parça " + p.id); go.transform.SetParent(dynRootT, false);
             var tag = go.AddComponent<KETag>(); tag.kind = KETag.PART; tag.id = p.id;
             var col = go.AddComponent<BoxCollider>(); col.size = p.size;
-            Prim(PrimitiveType.Cube, go.transform, "Et", Vector3.zero, p.size, D.col * 0.85f);
+            // kopan uzuv: modelden kesilmiş gerçek mesh
+            if (p.limb != 255 && limbMeshes.TryGetValue(p.kt, out var lms) && lms != null)
+            {
+                int li = p.limb < 200 ? p.limb : D.limbs.Length + (p.limb - 200);
+                var lm = li >= 0 && li < lms.Length ? lms[li] : null;
+                if (lm != null)
+                {
+                    var vis = new GameObject("Uzuv"); vis.transform.SetParent(go.transform, false);
+                    float k = Mathf.Max(p.size.x, Mathf.Max(p.size.y, p.size.z)) / Mathf.Max(0.01f, Mathf.Max(lm.size.x, Mathf.Max(lm.size.y, lm.size.z)));
+                    vis.transform.localScale = Vector3.one * k;
+                    vis.AddComponent<MeshFilter>().sharedMesh = lm.mesh;
+                    vis.AddComponent<MeshRenderer>().sharedMaterials = lm.mats;
+                    float cs = Mathf.Min(p.size.x, Mathf.Min(p.size.y, p.size.z)) * 0.55f;
+                    var cap = Prim(PrimitiveType.Sphere, go.transform, "Kesik", lm.cap * k, Vector3.one * cs, new Color(0.55f, 0.05f, 0.05f));
+                    return new PView { go = go, col = col, size = p.size, tier = p.tier, cutFace = cap.GetComponent<Renderer>() };
+                }
+            }
+            var et = Prim(PrimitiveType.Cube, go.transform, "Et", Vector3.zero, p.size, D.col * 0.85f);
+            if (kaijuSkin.TryGetValue(p.kt, out var skin) && skin) et.GetComponent<Renderer>().sharedMaterial = skin;   // kesilmiş parça: kaijunun derisi
             // kesik yüzü (kırmızı et) — en uzun eksenin bir ucunda
             var s = p.size; int ax = s.x >= s.y && s.x >= s.z ? 0 : s.y >= s.z ? 1 : 2;
             Vector3 fp, fs;
@@ -1008,8 +1030,20 @@ namespace KaijuEkip
             var set = new HashSet<Transform>(bones);
             int Desc(Transform b) { int n = 0; foreach (var o in bones) if (o != b && o.IsChildOf(b)) n++; return n; }
             var chosen = new List<Transform>();
+            // 1) adıyla eşleşen kemik (ör. "Kafa", "Sol_Kol", "KE_SagBacak")
             for (int i = 0; i < D.limbs.Length; i++)
             {
+                string want = Norm(D.limbs[i].name);
+                foreach (var b in bones)
+                {
+                    string bn = Norm(b.name);
+                    if (bn == want || bn == "ke" + want) { kLimbBone[i] = b; chosen.Add(b); break; }
+                }
+            }
+            // 2) kalanlar: dinlenme pozunda uzvun konumuna en yakın kemik
+            for (int i = 0; i < D.limbs.Length; i++)
+            {
+                if (kLimbBone[i]) continue;
                 var L = D.limbs[i]; Transform best = null; float bd = float.MaxValue;
                 foreach (var b in bones)
                 {
@@ -1041,7 +1075,96 @@ namespace KaijuEkip
                     if (limb < 0 && !kBody) kBody = g.transform;
                 }
             UpdateKaijuSegs(~0);
+            if (!limbMeshes.ContainsKey(kType))
+            {
+                try { limbMeshes[kType] = BakeLimbs(D, t); }
+                catch (System.Exception e) { Debug.LogWarning("[Kaiju Ekibi] Uzuv mesh'leri çıkarılamadı: " + e.Message); limbMeshes[kType] = null; }
+            }
+            var smr0 = inst.GetComponentInChildren<SkinnedMeshRenderer>();
+            if (smr0 && smr0.sharedMaterial) kaijuSkin[kType] = smr0.sharedMaterial;
             return true;
+        }
+
+        static string Norm(string x)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (char ch in x.ToLowerInvariant())
+            {
+                char c = ch switch { 'ı' => 'i', 'ğ' => 'g', 'ü' => 'u', 'ş' => 's', 'ö' => 'o', 'ç' => 'c', _ => ch };
+                if (char.IsLetterOrDigit(c)) sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Modelin şu anki (bekleme) pozunu dondurur, üçgenleri uzuvlara göre ayırır: her uzvun kendi mesh'i olur.</summary>
+        LimbMesh[] BakeLimbs(KaijuDef D, Transform t)
+        {
+            int nL = D.limbs.Length, n = nL + 2;
+            var V = new List<Vector3>[n]; var N = new List<Vector3>[n]; var U = new List<Vector2>[n];
+            var T = new List<KeyValuePair<Material, List<int>>>[n];
+            for (int g = 0; g < n; g++) { V[g] = new List<Vector3>(); N[g] = new List<Vector3>(); U[g] = new List<Vector2>(); T[g] = new List<KeyValuePair<Material, List<int>>>(); }
+            List<int> Tris(int g, Material m)
+            {
+                foreach (var kv in T[g]) if (kv.Key == m) return kv.Value;
+                var l = new List<int>(); T[g].Add(new KeyValuePair<Material, List<int>>(m, l)); return l;
+            }
+            foreach (var smr in t.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                var sm = smr.sharedMesh; if (!sm) continue;
+                var baked = new Mesh(); smr.BakeMesh(baked, true);
+                var bv = baked.vertices; var bn = baked.normals; var uv = sm.uv; var bw = sm.boneWeights; var bones = smr.bones;
+                var st = smr.transform; var wl = new Vector3[bv.Length]; var grp = new int[bv.Length];
+                for (int v = 0; v < bv.Length; v++)
+                {
+                    wl[v] = t.InverseTransformPoint(st.position + st.rotation * bv[v]);
+                    var bone = v < bw.Length && bw[v].boneIndex0 < bones.Length ? bones[bw[v].boneIndex0] : null;
+                    int g = -1;
+                    if (bone) for (int i = 0; i < nL; i++) if (kLimbBone[i] && bone.IsChildOf(kLimbBone[i])) { g = i; break; }
+                    grp[v] = g >= 0 ? g : wl[v].x < 0 ? nL : nL + 1;
+                }
+                var mats = smr.sharedMaterials;
+                var maps = new Dictionary<int, int>[n]; for (int g = 0; g < n; g++) maps[g] = new Dictionary<int, int>();
+                for (int sub = 0; sub < sm.subMeshCount; sub++)
+                {
+                    var mat = mats.Length > 0 ? mats[Mathf.Min(sub, mats.Length - 1)] : null;
+                    var tr = sm.GetTriangles(sub);
+                    for (int k = 0; k + 2 < tr.Length; k += 3)
+                    {
+                        int a = grp[tr[k]], b = grp[tr[k + 1]], c = grp[tr[k + 2]];
+                        int g = (a == b || a == c) ? a : b == c ? b : a;
+                        var list = Tris(g, mat);
+                        for (int j = 0; j < 3; j++)
+                        {
+                            int vi = tr[k + j];
+                            if (!maps[g].TryGetValue(vi, out int ni))
+                            {
+                                ni = V[g].Count; maps[g][vi] = ni;
+                                V[g].Add(wl[vi]); N[g].Add(vi < bn.Length ? t.InverseTransformDirection(st.rotation * bn[vi]) : Vector3.up); U[g].Add(vi < uv.Length ? uv[vi] : Vector2.zero);
+                            }
+                            list.Add(ni);
+                        }
+                    }
+                }
+                Destroy(baked);
+            }
+            var res = new LimbMesh[n];
+            for (int g = 0; g < n; g++)
+            {
+                if (V[g].Count < 3) continue;
+                var bb = new Bounds(V[g][0], Vector3.zero); foreach (var p in V[g]) bb.Encapsulate(p);
+                var c0 = bb.center;
+                var verts = new Vector3[V[g].Count]; for (int i = 0; i < verts.Length; i++) verts[i] = V[g][i] - c0;
+                var m = new Mesh { name = g < nL ? D.limbs[g].name : g == nL ? "Gövde Sol" : "Gövde Sağ" };
+                if (verts.Length > 65000) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                m.vertices = verts; m.normals = N[g].ToArray(); m.uv = U[g].ToArray();
+                m.subMeshCount = T[g].Count;
+                var mm = new Material[T[g].Count];
+                for (int si = 0; si < T[g].Count; si++) { m.SetTriangles(T[g][si].Value, si); mm[si] = T[g][si].Key; }
+                m.RecalculateBounds();
+                Vector3 cap = g < nL && kLimbBone[g] ? t.InverseTransformPoint(kLimbBone[g].position) - c0 : new Vector3(-c0.x, 0, 0);
+                res[g] = new LimbMesh { mesh = m, mats = mm, size = bb.size, cap = cap };
+            }
+            return res;
         }
 
         void UpdateKaijuModel(float dt, KKaijuSnap K, KaijuDef D)

@@ -76,6 +76,9 @@ Bir türün modeli yoksa o tür küp/silindir prototip olarak görünür.
 - İsabet kutuları kemikleri izler. Uzuv kopunca o kemiğin ölçeği 0 yapılır, o kısım görünmez olur.
 - Animasyonlar klip adına göre seçilir: idle, walk (RAVENHIDE için dört ayaklı yürüyüş), attack/bite/slash, roar.
 - Watcher'da tek klip var ("all"). Model içe aktarma ayarlarındaki Animation sekmesinde klipleri bölüp adlandırırsan (idle, walk, attack…) katalog onları kendiliğinden kullanır.
+- Kopan uzuv modelden kesilir: kaiju ilk kurulduğunda bekleme pozu dondurulur, üçgenler uzuv kemiklerine göre ayrılır. Ölünce gövde sol/sağ iki yarıya bölünür. Testere/matkapla kesilen küçük parçalar kaijunun derisiyle kaplı kutu.
+- Kemik adı uzuv adıyla aynıysa (ör. `Kafa`, `Sol_Kol`, `KE_SagBacak`; Türkçe harf ve boşluk fark etmez) doğrudan o kemik kullanılır, yoksa en yakın kemik.
+- Dokular: `Editor/KEModelImport.cs` FBX'teki bozuk doku yollarını model klasöründeki dosyalarla eşler, mesh'i okunabilir yapar.
 - Model yanlış yöne bakıyorsa `Resources/KECatalog` içinde o kaijunun `yaw` değerini değiştir.
 
 ## Kod (`Assets/KaijuEkip/Scripts/`)

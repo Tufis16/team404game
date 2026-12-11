@@ -19,6 +19,7 @@ namespace KaijuEkip
     {
         public int id, tier, kt; public Vector3 pos, vel, size; public Quaternion rot = Quaternion.identity; public Vector3 spin;
         public int holder = -1; public float cutHp, cutMax; public bool grounded; public float rotT;
+        public int limb = -1;   // kopan uzvun indeksi (görüntü için); 200/201 = gövde sol/sağ yarısı; -1 = kesilmiş parça
     }
     /// <summary>Yerinden kopmuş şehir parçası (duvar, obje, araba): serbest fizik.</summary>
     public class SLoose
@@ -250,6 +251,7 @@ namespace KaijuEkip
             var k = kaiju; k.on[i] = false;
             var L = k.Def.limbs[i]; var at = LimbWorld(i);
             var pt = AddPart(L.tier, at, L.size * k.scale, k.Rot);
+            pt.limb = i;
             pt.vel = k.Rot * new Vector3(Mathf.Sign(L.pos.x + 0.01f) * R(2, 5), R(3, 7), R(-2, 2));
             pt.spin = new Vector3(R(-90, 90), R(-60, 60), R(-90, 90));
             AddBlood(new Vector3(at.x, 0, at.z), 5);
@@ -265,6 +267,7 @@ namespace KaijuEkip
             for (int s = -1; s <= 1; s += 2)
             {
                 var pt = AddPart(3, bw + k.Rot * new Vector3(s * bs.x * 0.27f, 0, 0), half, k.Rot);
+                pt.limb = s < 0 ? 200 : 201;
                 pt.vel = k.Rot * new Vector3(s * 3, 2, 0); pt.spin = new Vector3(0, 0, -s * 40);
             }
             AddBlood(new Vector3(k.pos.x, 0, k.pos.z), KE.BLOOD_MAX);
@@ -911,7 +914,7 @@ namespace KaijuEkip
                 }).ToArray(),
                 parts = parts.Select(x => new KPartSnap
                 {
-                    id = x.id, tier = (byte)x.tier, kt = (byte)x.kt, pos = x.pos, size = x.size, rot = x.rot,
+                    id = x.id, tier = (byte)x.tier, kt = (byte)x.kt, limb = (byte)(x.limb < 0 ? 255 : x.limb), pos = x.pos, size = x.size, rot = x.rot,
                     holder = (sbyte)x.holder, cut = (byte)Mathf.Clamp(Mathf.RoundToInt(x.cutHp / Mathf.Max(1, x.cutMax) * 255), 0, 255),
                 }).ToArray(),
                 blood = blood.Select(b => new KBloodSnap { id = b.id, pos = b.pos, amt = b.amt }).ToArray(),

@@ -23,7 +23,7 @@ namespace KaijuEkip
     // sunucu -> herkes
     public struct KKaijuSnap { public bool alive; public byte type; public Vector3 pos; public float yaw, scale, atk, walk; public int hp, max, mask; }
     public struct KPlayerSnap { public byte id, wpn; public string name; public Vector3 pos; public float yaw, pitch, rev; public short hp, max; public bool down, firing, gone; }
-    public struct KPartSnap { public int id; public byte tier, kt, cut; public sbyte holder; public Vector3 pos, size; public Quaternion rot; }
+    public struct KPartSnap { public int id; public byte tier, kt, cut, limb; public sbyte holder; public Vector3 pos, size; public Quaternion rot; }
     /// <summary>Yerinden kopmuş şehir parçası. id = parça sırası. rb = yeniden kurma ilerlemesi (0-255).</summary>
     public struct KLooseSnap { public int id; public Vector3 pos; public Quaternion rot; public sbyte holder; public byte rb; }
     public struct KBloodSnap { public int id; public Vector3 pos; public float amt; }
