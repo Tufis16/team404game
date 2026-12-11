@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/KaijuEkip/KaijuEkip.unity
+    guid: c004515f4bc44f34084d05a746311e4d
+  - enabled: 1
     path: Assets/TersTepki/TersTepki.unity
     guid: 19a1f8bbf0581de4cb60f87f3de976c0
   - enabled: 1
