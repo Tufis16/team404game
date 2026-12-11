@@ -16,7 +16,7 @@ namespace KaijuEkip
         class Seat { public string name; public NetworkConnectionToClient conn; }
         readonly List<Seat> seats = new List<Seat>();
         public KESim sim;
-        float snapT, structT, structFullT;
+        float snapT, structT, structFullT, looseAllT;
         public string lobbyCode = "";
 
         public event Action<KLobbyMsg> OnLobby;
@@ -87,7 +87,7 @@ namespace KaijuEkip
                     if (i < sim.players.Count)
                     {
                         var p = sim.players[i]; p.gone = true; p.firing = false;
-                        if (p.hold >= 0) { var pt = sim.parts.Find(x => x.id == p.hold); if (pt != null) pt.holder = -1; p.hold = -1; }
+                        sim.DropAll(p);
                     }
                 }
             }
@@ -104,7 +104,7 @@ namespace KaijuEkip
         {
             if (!NetworkServer.active || seats.Count == 0) return;
             long seed = UnityEngine.Random.Range(1, int.MaxValue);
-            sim = new KESim(seed, seats.Select(s => s.name).ToList());
+            sim = new KESim(seed, seats.Select(s => s.name).ToList(), KEAssets.Kit);
             for (int i = 0; i < seats.Count; i++) if (seats[i].conn != null) seats[i].conn.Send(new KStartMsg { you = i, seed = seed });
             snapT = 0; structT = 0; structFullT = 0;
             SendStruct();
@@ -135,7 +135,13 @@ namespace KaijuEkip
             if (!sim.Over) sim.Tick(Mathf.Min(Time.deltaTime, 0.05f));
             FlushFx();
             snapT -= Time.deltaTime; structT -= Time.deltaTime; structFullT -= Time.deltaTime;
-            if (snapT <= 0) { snapT = 1f / 15f; NetworkServer.SendToAll(sim.Snap()); }
+            looseAllT -= Time.deltaTime;
+            if (snapT <= 0)
+            {
+                snapT = 1f / 15f;
+                bool all = looseAllT <= 0; if (all) looseAllT = 1f;
+                NetworkServer.SendToAll(sim.Snap(all));
+            }
             if ((sim.structDirty && structT <= 0) || structFullT <= 0) SendStruct();
         }
         void SendStruct()

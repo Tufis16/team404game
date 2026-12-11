@@ -7,6 +7,7 @@
 - Tür: 2-4 kişilik co-op FPS. Temizlik/müdahale ekibi kaijuyla dövüşür:
   - Kopan uzuvlar parça olur. Parçalar düştüğü yere hasar verir, yerde durdukça çevreyi çürütür.
   - Parçalar kesilip (testere 2'ye, matkap 3'e) gravity gun ile çöp kamyonuna atılır ve satılır.
+  - Binalar 3x3 m duvar parçalarından kurulu. Kırılan parça kopar; yeri şeffaf görünür. Gravity gun ile yerine takılır ya da tamir aletiyle yeniden kurulur. Arabalar fırlatılabilir.
   - Kan fırçayla temizlenir. Bina ve objeler tamir aletiyle onarılır.
   - Ekonomi incremental: ekip kasası ortak, 9 yükseltme.
 - Mimari Ters Tepki ile aynı:
@@ -14,7 +15,8 @@
   - Steam lobisi (`KESteam`, anahtar `ke_game=kaijuekip1`). Steam yoksa KCP.
 - Görsel: PSX / Lethal Company havası.
   - Düşük çözünürlüklü RenderTexture + `KaijuEkip/PSXScreen` shader'ı (posterize + dither), sis, alacakaranlık.
-  - Şimdilik küp/silindir prototip. Kullanıcı asset ekleyecek: `KEArt` bileşenindeki yuvalara.
+  - Modeller otomatik katalogdan gelir (`Editor/KECatalogBuilder.cs` → `Resources/KECatalog.asset`): URBAN, Characters_psx, "car" içeren klasörler, `Assets/Kaijus/`. Model yoksa küp/silindir.
+  - Sahnede şehir yok; oyun açılınca kodla kurulur.
 - Koordinat: Unity standardı. İleri yönü `(sin yaw, 0, cos yaw)`, Ters Tepki'deki three.js çevirisi burada YOK.
 - Henüz Unity içinde denenmedi. Kod yalnızca Unity referans DLL'leri + taslaklarla derlenip kontrol edildi.
 
