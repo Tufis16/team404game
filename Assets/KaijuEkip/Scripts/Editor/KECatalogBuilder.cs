@@ -38,6 +38,13 @@ namespace KaijuEkip.EditorTools
                 .ToList();
         }
 
+        // Assets/Kaijus, Assets/kaijus_models, Assets/Kaiju Models ... gibi klasörler
+        public static bool IsKaiju(string p)
+        {
+            string l = p.Replace('\\', '/').ToLowerInvariant();
+            return l.StartsWith("assets/kaiju") && !l.StartsWith("assets/kaijuekip");
+        }
+
         static GameObject Load(string p) => AssetDatabase.LoadAssetAtPath<GameObject>(p);
         static string Name(string p) => Path.GetFileNameWithoutExtension(p);
         static string Low(string p) => p.Replace('\\', '/').ToLowerInvariant();
@@ -90,7 +97,7 @@ namespace KaijuEkip.EditorTools
             cat.cars = Pick(all, p =>
             {
                 string l = Low(p);
-                if (l.Contains("/urban/") || l.Contains("/characters_psx") || l.Contains("/kaijus/")) return false;
+                if (l.Contains("/urban/") || l.Contains("/characters_psx") || IsKaiju(p)) return false;
                 string dir = Path.GetDirectoryName(l).Replace('\\', '/');
                 if (!Regex.IsMatch(dir, @"car")) return false;
                 string n = Name(p).ToLowerInvariant();
@@ -106,7 +113,7 @@ namespace KaijuEkip.EditorTools
             cat.avatars = hm;
 
             // --- Kaiju modelleri (Assets/Kaijus altında) ---
-            cat.kaijuModels = Pick(all, p => Low(p).StartsWith("assets/kaijus/"));
+            cat.kaijuModels = Pick(all, p => IsKaiju(p));
 
             // --- Hayalet (şeffaf yer) malzemesi ---
             var gm = AssetDatabase.LoadAssetAtPath<Material>(GHOST);
@@ -141,7 +148,7 @@ namespace KaijuEkip.EditorTools
             if (p.StartsWith("Assets/KaijuEkip/")) return false;
             if (!p.EndsWith(".fbx", System.StringComparison.OrdinalIgnoreCase)) return false;
             string l = p.ToLowerInvariant();
-            return l.Contains("/urban/") || l.Contains("characters_psx") || l.Contains("car") || l.StartsWith("assets/kaijus/");
+            return l.Contains("/urban/") || l.Contains("characters_psx") || l.Contains("car") || KECatalogBuilder.IsKaiju(p);
         }
 
         static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
