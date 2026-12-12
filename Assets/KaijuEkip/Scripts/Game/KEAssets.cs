@@ -120,18 +120,24 @@ namespace KaijuEkip
             go.transform.localPosition = prefab.transform.localPosition; go.transform.localRotation = prefab.transform.localRotation; go.transform.localScale = prefab.transform.localScale;
             foreach (var c in go.GetComponentsInChildren<Collider>(true)) c.enabled = false;   // prefab kopyasında bileşen silinmez
             foreach (var a in go.GetComponentsInChildren<Animator>(true)) a.enabled = false;
-            if (doubleSided) foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.sharedMaterials = TwoSided(r.sharedMaterials);
+            if (doubleSided) foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+                {
+                    r.sharedMaterials = TwoSided(r.sharedMaterials);
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided;
+                }
             return holder.gameObject;
         }
 
         // ---------------- malzeme ----------------
         static readonly Dictionary<Material, Material> twoSided = new Dictionary<Material, Material>();
-        static Material[] TwoSided(Material[] ms)
+        /// <summary>Malzemelerin iki yüzlü (arka yüz de çizilen) kopyaları. Zaten iki yüzlüyse aynısı döner.</summary>
+        public static Material[] TwoSided(Material[] ms)
         {
             var o = new Material[ms.Length];
             for (int i = 0; i < ms.Length; i++)
             {
                 var m = ms[i]; if (!m) continue;
+                if (m.HasProperty("_Cull") && m.GetFloat("_Cull") == 0) { o[i] = m; continue; }
                 if (!twoSided.TryGetValue(m, out var t))
                 {
                     t = new Material(m) { name = m.name + " (çift yüz)" };
@@ -213,7 +219,7 @@ namespace KaijuEkip
                 var pf = set != null ? set.Get(d.v % 8) : null;
                 if (!pf) return null;
                 var nw = Measure(pf, Mode.Wall, 0);
-                return Place(pf, nw, parent, !FacingKnown(pf));
+                return Place(pf, nw, parent, true);   // tek düzlem: kopup yere düşünce arka yüzü de görünsün
             }
             var p = PropPrefab(d.k, d.v);
             if (!p) return null;
