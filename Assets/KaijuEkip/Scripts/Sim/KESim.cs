@@ -601,6 +601,12 @@ namespace KaijuEkip
             var s = size * 0.5f;
             return Mathf.Abs((r * new Vector3(s.x, 0, 0)).y) + Mathf.Abs((r * new Vector3(0, s.y, 0)).y) + Mathf.Abs((r * new Vector3(0, 0, s.z)).y);
         }
+        /// <summary>Kopmuş parçanın yarı yüksekliği; yatan duvar zeminden biraz yukarıda durur (kaldırımın içine gömülmesin).</summary>
+        static float LooseHH(Quaternion r, SData d)
+        {
+            float h = HalfH(r, d.size);
+            return d.k == SKind.Duvar ? Mathf.Max(h, 0.3f) : h;
+        }
         static Quaternion Lie(Quaternion cur, Vector3 s)
         {
             float yaw = cur.eulerAngles.y;
@@ -623,7 +629,7 @@ namespace KaijuEkip
                     {
                         float reach = Mathf.Max(d.size.x, Mathf.Max(d.size.y, d.size.z));
                         var target = hp_.pos + Vector3.up * (KE.P_EYE - 0.2f) + KE.Fwd(hp_.yaw, hp_.pitch) * (2.2f + reach * 0.55f);
-                        float floor = city.GroundBelow(target.x, target.z, target.y - HalfH(L.rot, d.size)) + HalfH(L.rot, d.size);
+                        float floor = city.GroundBelow(target.x, target.z, target.y - LooseHH(L.rot, d)) + LooseHH(L.rot, d);
                         if (target.y < floor) target.y = floor;
                         L.vel = Vector3.ClampMagnitude((target - L.pos) * 10f, 30f);
                         L.pos += L.vel * dt;
@@ -654,7 +660,7 @@ namespace KaijuEkip
                         L.vel = -L.vel * 0.25f + Vector3.up * 2; L.hitCd = 0.6f;
                     }
                 }
-                float hh = HalfH(L.rot, d.size);
+                float hh = LooseHH(L.rot, d);
                 {   // binanın yan duvarına çarpma
                     float rad = Mathf.Min(d.size.x, d.size.z) * 0.4f;
                     int wb = WallHit(ref L.pos, ref L.vel, p0, rad, L.pos.y - hh, out var wat, out float wsp);
@@ -671,7 +677,7 @@ namespace KaijuEkip
                     {
                         float impact = -L.vel.y;
                         L.rot = Lie(L.rot, d.size); L.spin = Vector3.zero;
-                        hh = HalfH(L.rot, d.size);
+                        hh = LooseHH(L.rot, d);
                         if (impact > 10f)
                         {
                             float r = Mathf.Max(d.size.x, d.size.z) * 0.5f + 1f;
