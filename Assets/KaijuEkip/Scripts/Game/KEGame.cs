@@ -295,6 +295,7 @@ namespace KaijuEkip
             }
         }
 
+        static int i_logged;
         SView AdoptPiece(SData d, KEPiece p)
         {
             var v = new SView { d = d, home = true, root = p.transform };
@@ -302,8 +303,15 @@ namespace KaijuEkip
             tag.kind = KETag.STRUCT; tag.id = d.id;
             v.col = p.GetComponent<BoxCollider>(); if (!v.col) { v.col = p.gameObject.AddComponent<BoxCollider>(); v.col.size = d.size; }
             v.vis = p.transform.Find("Görüntü"); if (!v.vis) v.vis = p.transform;
-            if (d.k == SKind.Duvar) KEAssets.AddBackFaces(v.vis);   // tek düzlem duvar: yere düşünce arka yüzü de görünsün
             v.rs = v.vis.GetComponentsInChildren<Renderer>();
+            if (d.k == SKind.Duvar)   // tek düzlem duvar: Render Face = Both (yere düşünce arka yüzü de görünsün)
+                foreach (var r in v.rs)
+                {
+                    r.sharedMaterials = KEAssets.TwoSided(r.sharedMaterials);
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided;
+                }
+            if (d.k == SKind.Duvar && i_logged++ == 0)
+                Debug.Log($"[Kaiju Ekibi] Duvarlar çift yüzlü yapıldı: {v.rs.Length} renderer, malzeme: {(v.rs.Length > 0 && v.rs[0].sharedMaterial ? v.rs[0].sharedMaterial.name + " / " + v.rs[0].sharedMaterial.shader.name : "yok")}");
             v.cols = new Color[v.rs.Length];
             for (int i = 0; i < v.rs.Length; i++)
             {

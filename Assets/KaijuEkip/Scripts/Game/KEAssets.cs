@@ -141,7 +141,8 @@ namespace KaijuEkip
                 if (!twoSided.TryGetValue(m, out var t))
                 {
                     t = new Material(m) { name = m.name + " (çift yüz)" };
-                    if (t.HasProperty("_Cull")) t.SetFloat("_Cull", 0);
+                    if (t.HasProperty("_Cull")) t.SetFloat("_Cull", 0);          // URP Lit/Unlit: Render Face = Both
+                    if (t.HasProperty("_CullMode")) t.SetFloat("_CullMode", 0);  // bazı shader graph / eski shader'lar
                     t.doubleSidedGI = true;
                     t = Persist(t, "TwoSided_" + m.name);
                     twoSided[m] = t;
