@@ -55,6 +55,12 @@ Modeller elle bağlanmaz. `Editor/KECatalogBuilder.cs` projedeki .fbx'leri tarar
 - Unity açılınca katalog yoksa kurar. İlgili klasöre model eklenince ya da silinince kendiliğinden yenilenir.
 - Elle yenilemek için: menü **Kaiju Ekibi > Asset Kataloğunu Yenile**. Console'a kaç model bulduğunu yazar.
 
+## Sesler
+- `Assets/Audio/` altındaki klipler kataloğa (`sounds`) girer. `UI/KESfx.cs` içindeki `FILES` tablosu oyun içi anahtarı dosya adına bağlar (ör. `roar` → `sfx_kaiju_roar`). `_1`, `_2` gibi varyantlardan her seferinde rastgele biri çalar.
+- Tabloda dosyası olmayan anahtar için kodla üretilen yedek ses çalar. `Resources/KESounds/<anahtar>` konursa o her şeyden önce gelir.
+- Döngüler: alet sesleri (lazer, testere, matkap, fırça, tamir, gravity), şehir uğultusu, kaiju sahnedeyken kaçışan insanlar.
+- 3B sesler: kamyon motoru (satışta geri vites bip'i), uçan roket, yürüyen kaijunun ayak sesleri.
+
 | Ne | Nereden |
 |----|---------|
 | Duvar parçaları | `URBAN/Building Parts`: brick / fancy_brick / stuco `_wall`, `_wall_window_1/2`, `_wall_door`, `_wall_old_door` |

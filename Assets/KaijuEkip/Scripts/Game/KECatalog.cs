@@ -49,6 +49,8 @@ namespace KaijuEkip
         public AnimModel[] kaijus = new AnimModel[0];
         [Tooltip("Radiation Workers gibi animasyonlu oyuncu karakterleri (varsa avatars yerine kullanılır)")]
         public AnimModel[] workers = new AnimModel[0];
+        [Header("Sesler (Assets/Audio altındaki tüm klipler; KESfx adlarına göre seçer)")]
+        public AudioClip[] sounds = new AudioClip[0];
         [Header("Malzeme")]
         public Material ghost;
 

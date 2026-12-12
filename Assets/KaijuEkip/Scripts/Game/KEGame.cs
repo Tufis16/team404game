@@ -35,6 +35,7 @@ namespace KaijuEkip
 
         // ---------- kamera / oyuncu ----------
         Camera cam; Transform camT, camPivot; GameObject playerGo; CharacterController cc;
+        bool wasGrounded = true; float airVy;
         float yaw = 90, pitch, vy, poseT, hitT, bobT, stepT, shake; Vector3 knock;
         bool firing; float collapseSfxT;
         RenderTexture rt; RawImage screenImg; int rtH = -1, rtW = -1;
@@ -80,6 +81,7 @@ namespace KaijuEkip
             cam = Camera.main;
             if (!cam) { var cg = new GameObject("Main Camera"); cg.tag = "MainCamera"; cam = cg.AddComponent<Camera>(); }
             cam.nearClipPlane = 0.05f; cam.farClipPlane = 420; cam.fieldOfView = 72;
+            if (!cam.GetComponent<AudioListener>() && !FindFirstObjectByType<AudioListener>()) cam.gameObject.AddComponent<AudioListener>();
             cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = RenderSettings.fogColor;
             BuildPlayer();
             BuildScreen();
@@ -293,6 +295,12 @@ namespace KaijuEkip
                 tm.characterSize = 0.12f; tm.fontSize = 48; tm.color = new Color(0.5f, 1f, 0.55f);
                 lbl.AddComponent<KEBillboard>();
             }
+            if (truckT && sfx)
+            {
+                sfx.Attach(truckT.gameObject, "truck", 0.6f, 45f);
+                var bt = truckT.Find("Geri Vites"); if (!bt) { bt = new GameObject("Geri Vites").transform; bt.SetParent(truckT, false); }
+                truckBeep = sfx.Attach(bt.gameObject, "truck_beep", 0.8f, 50f); if (truckBeep) truckBeep.Stop();
+            }
         }
 
         static int i_logged;
@@ -436,7 +444,7 @@ namespace KaijuEkip
             ClearDynamic();
             if (cc) cc.enabled = false;
             if (myBeam) myBeam.enabled = false;
-            if (sfx) sfx.Loop(null);
+            if (sfx) { sfx.Loop(null); sfx.Ambience(false, false, false); }
             LockMouse(false);
         }
         void ClearDynamic()
@@ -458,7 +466,9 @@ namespace KaijuEkip
             if (rt && (Screen.height != 0) && rtW != Mathf.RoundToInt(rtH * (float)Screen.width / Screen.height)) { rtH = -1; UpdateScreen(); }
             float dt = Time.deltaTime;
             UpdateParticles(dt);
-            if (!inGame) { MenuCam(); return; }
+            if (!inGame) { MenuCam(); if (sfx) sfx.Ambience(false, false, false); return; }
+            if (sfx) sfx.Ambience(true, hasV && V.kaiju.alive, paused);
+            TruckBeep(dt);
 
             var kb = Keyboard.current; var ms = Mouse.current;
             bool over = hasV && V.phase == 2;
@@ -552,7 +562,13 @@ namespace KaijuEkip
             if (InBlood(playerGo.transform.position)) spd *= KE.BLOOD_SLOW;
             if (holdingId >= 0) spd *= 0.8f;
             var mv = (fwd * inp.y + right * inp.x) * spd;
-            if (cc.isGrounded) { if (vy < 0) vy = -2; if (jump) vy = KE.P_JUMP; }
+            if (cc.isGrounded)
+            {
+                if (!wasGrounded && airVy < -7f) sfx.Play("land", Mathf.Clamp01(-airVy / 14f));
+                if (vy < 0) vy = -2;
+                if (jump) { vy = KE.P_JUMP; sfx.Play("jump"); }
+            }
+            wasGrounded = cc.isGrounded; airVy = vy;
             vy -= 20 * dt;
             knock = Vector3.Lerp(knock, Vector3.zero, 1 - Mathf.Exp(-4 * dt));
             cc.Move((mv + knock + Vector3.up * vy) * dt);
@@ -830,6 +846,8 @@ namespace KaijuEkip
             {
                 bool on = i < V.rockets.Length; rv[i].gameObject.SetActive(on);
                 if (!on) continue;
+                var rs = rv[i].GetComponent<AudioSource>();
+                if (!rs) sfx.Attach(rv[i].gameObject, "rocket_loop", 0.8f, 60f); else if (!rs.isPlaying) rs.Play();
                 var np = V.rockets[i]; var d = np - rv[i].position;
                 if (d.sqrMagnitude > 0.01f) rv[i].rotation = Quaternion.LookRotation(d);
                 rv[i].position = d.sqrMagnitude > 100 ? np : Vector3.Lerp(rv[i].position, np, a);
@@ -948,6 +966,29 @@ namespace KaijuEkip
         }
 
         // ---------- kaiju ----------
+        AudioSource kStep, truckBeep; float kStepRate, kStepLast, truckBeepT;
+        /// <summary>Kaiju yürürken ayak sesi döngüsü (3B), kamyonun geri vites bip'i (satış sonrası).</summary>
+        void KaijuSteps(float dt, KKaijuSnap K)
+        {
+            if (!sfx) return;
+            if (dt > 0) kStepRate = Mathf.Lerp(kStepRate, Mathf.Max(0, K.walk - kStepLast) / dt, 1 - Mathf.Exp(-4 * dt));
+            kStepLast = K.walk;
+            if (!kStep || kStep.gameObject != kRoot) kStep = sfx.Attach(kRoot, "kstep", 1f, 160f);
+            if (kStep)
+            {
+                bool walking = kStepRate > 0.15f && !paused;
+                kStep.pitch = Mathf.Clamp(kStepRate / 0.9f, 0.7f, 1.3f);
+                if (walking && !kStep.isPlaying) kStep.Play(); else if (!walking && kStep.isPlaying) kStep.Pause();
+            }
+        }
+        void TruckBeep(float dt)
+        {
+            if (truckBeep)
+            {
+                truckBeepT -= dt;
+                if (truckBeepT > 0 && !truckBeep.isPlaying) truckBeep.Play(); else if (truckBeepT <= 0 && truckBeep.isPlaying) truckBeep.Stop();
+            }
+        }
         void UpdateKaiju(float dt, float a)
         {
             var K = V.kaiju;
@@ -959,6 +1000,7 @@ namespace KaijuEkip
                 kRoot.SetActive(true); kPos = K.pos; kYaw = K.yaw;
             }
             kPos = Vector3.Lerp(kPos, K.pos, a); kYaw = Mathf.LerpAngle(kYaw, K.yaw, a); kScale = Mathf.Lerp(kScale, K.scale, a);
+            KaijuSteps(dt, K);
             var D = Kaijus.ALL[K.type];
             if (kModel) { UpdateKaijuModel(dt, K, D); return; }
             float w = K.walk * 2.2f;
@@ -1248,7 +1290,7 @@ namespace KaijuEkip
                     break;
                 case FxK.Rebuilt:
                     Burst(e.a, 12, KE.WCOL[(int)Wpn.Tamir], 3, 0.15f, 0.6f);
-                    if (dist < 40) sfx.Play("buy", 0.5f);
+                    if (dist < 40) sfx.Play("rebuilt", 1 - dist / 40f);
                     break;
                 case FxK.ThrowHit:
                     Burst(e.a, 20, new Color(0.5f, 0.03f, 0.05f), 10, 0.6f, 1.2f);
@@ -1256,17 +1298,18 @@ namespace KaijuEkip
                     break;
                 case FxK.Detach:
                     Burst(e.a, 30, new Color(0.5f, 0.03f, 0.05f), 14, 0.8f, 1.5f);
-                    sfx.Play("detach"); sfx.Play("roar", 0.5f);
+                    sfx.Play("detach", 0.5f + 0.5f * near); sfx.Play("blood", 0.4f + 0.6f * near); sfx.Play("roar", 0.4f + 0.6f * near);
                     ui.Toast($"<color=#ff6a5a>UZUV KOPTU:</color> {e.s} · parçayı temizleyin!");
                     break;
                 case FxK.Sell:
                     Burst(e.a, 10, new Color(0.4f, 1f, 0.5f), 5, 0.3f, 1f);
                     sfx.Play("sell", 0.4f + 0.6f * near);
+                    truckBeepT = 3f;
                     ui.MoneyPop("+" + KE.Money((int)e.f));
                     break;
                 case FxK.KaijuDie:
                     Burst(e.a, 50, new Color(0.5f, 0.03f, 0.05f), 18, 1.4f, 2f);
-                    sfx.Play("roar"); sfx.Play("win");
+                    sfx.Play("kdeath"); sfx.Play("win", 0.6f);
                     ui.Banner($"{e.s} DEVRİLDİ!", $"Ekip ödülü +{KE.Money((int)e.f)} · parçaları kamyona taşı, kanı temizle, şehri onar");
                     break;
                 case FxK.Wave:
@@ -1294,7 +1337,7 @@ namespace KaijuEkip
                     break;
                 case FxK.Impact:
                     Ring(e.a, e.f, new Color(0.35f, 0.3f, 0.28f));
-                    sfx.Play("stomp", 0.2f + 0.5f * near); shake = Mathf.Max(shake, 0.5f * near);
+                    sfx.Play("impact", 0.2f + 0.6f * near); shake = Mathf.Max(shake, 0.5f * near);
                     break;
                 case FxK.Msg:
                     if (e.i == -1 || e.i == me) { ui.Toast(e.s); if (e.i == me) sfx.Play("no"); }

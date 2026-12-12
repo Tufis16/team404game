@@ -29,8 +29,17 @@ namespace KaijuEkip.EditorTools
                     var mi = AssetImporter.GetAtPath(p) as ModelImporter;
                     if (mi && mi.userData != KEModelImport.VERSION) { need = true; break; }
                 }
+                var c0 = AssetDatabase.LoadAssetAtPath<KECatalog>(PATH);
+                if (c0 && (c0.sounds == null || c0.sounds.Length == 0) && AllSounds().Length > 0) need = true;
                 if (need) Build(true);
             };
+        }
+
+        /// <summary>Assets/Audio altındaki ses dosyaları (ada göre sıralı).</summary>
+        public static string[] AllSounds()
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/Audio")) return new string[0];
+            return AssetDatabase.FindAssets("t:AudioClip", new[] { "Assets/Audio" }).Select(g => AssetDatabase.GUIDToAssetPath(g)).Distinct().OrderBy(p => p).ToArray();
         }
 
         [MenuItem("Kaiju Ekibi/Asset Kataloğunu Yenile")]
@@ -155,6 +164,7 @@ namespace KaijuEkip.EditorTools
                 }
             }
             cat.ghost = gm;
+            cat.sounds = AllSounds().Select(p => AssetDatabase.LoadAssetAtPath<AudioClip>(p)).Where(c => c).ToArray();
 
             if (fresh) AssetDatabase.CreateAsset(cat, PATH);
             EditorUtility.SetDirty(cat);
@@ -162,7 +172,7 @@ namespace KaijuEkip.EditorTools
             if (log)
                 Debug.Log($"[Kaiju Ekibi] Katalog yenilendi: {cat.wallSets.Length} duvar takımı, {cat.streetLights.Length} lamba, {cat.trafficLights.Length} trafik ışığı, " +
                           $"{cat.trashCans.Length} çöp kutusu, {cat.dumpsters.Length} konteyner, {cat.busStops.Length} durak, {cat.barriers.Length} bariyer, " +
-                          $"{cat.cars.Length} araba, {cat.bigBuildings.Length} siluet bina, {cat.avatars.Length} karakter, {cat.workers.Length} animasyonlu işçi, {cat.kaijus.Length} kaiju modeli ({string.Join(", ", cat.kaijus.Select(k => k.name + ":" + k.clips.Length + " klip"))}).");
+                          $"{cat.cars.Length} araba, {cat.bigBuildings.Length} siluet bina, {cat.avatars.Length} karakter, {cat.workers.Length} animasyonlu işçi, {cat.sounds.Length} ses, {cat.kaijus.Length} kaiju modeli ({string.Join(", ", cat.kaijus.Select(k => k.name + ":" + k.clips.Length + " klip"))}).");
         }
     }
 
@@ -172,6 +182,7 @@ namespace KaijuEkip.EditorTools
         static bool Relevant(string p)
         {
             if (p.StartsWith("Assets/KaijuEkip/")) return false;
+            if (p.StartsWith("Assets/Audio/")) return true;   // ses eklendi/silindi
             if (!p.EndsWith(".fbx", System.StringComparison.OrdinalIgnoreCase) && !p.EndsWith(".obj", System.StringComparison.OrdinalIgnoreCase)) return false;
             string l = p.ToLowerInvariant();
             return l.Contains("/urban/") || l.Contains("characters_psx") || l.Contains("car") || l.Contains("radiation workers") || KECatalogBuilder.IsKaiju(p);
