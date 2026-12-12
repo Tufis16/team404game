@@ -150,6 +150,62 @@ namespace KaijuEkip
             }
             return o;
         }
+        static readonly Dictionary<Material, Material> oneSided = new Dictionary<Material, Material>();
+        static Material OneSided(Material m)
+        {
+            if (!m || !m.HasProperty("_Cull") || m.GetFloat("_Cull") == 2) return m;
+            if (!oneSided.TryGetValue(m, out var t))
+            {
+                t = new Material(m) { name = m.name.Replace(" (çift yüz)", "") + " (tek yüz)" };
+                t.SetFloat("_Cull", 2);
+                oneSided[m] = t;
+            }
+            return t;
+        }
+        static readonly Dictionary<Mesh, Mesh> flipped = new Dictionary<Mesh, Mesh>();
+        static Mesh Flipped(Mesh m)
+        {
+            if (flipped.TryGetValue(m, out var f)) return f;
+            f = null;
+            if (m.isReadable || Application.isEditor)
+            {
+                f = Object.Instantiate(m); f.name = m.name + " (arka)";
+                var ns = f.normals; for (int i = 0; i < ns.Length; i++) ns[i] = -ns[i]; f.normals = ns;
+                var ts = f.tangents; for (int i = 0; i < ts.Length; i++) ts[i] = new Vector4(-ts[i].x, -ts[i].y, -ts[i].z, ts[i].w); f.tangents = ts;
+                for (int sm = 0; sm < f.subMeshCount; sm++)
+                {
+                    var tr = f.GetTriangles(sm);
+                    for (int i = 0; i + 2 < tr.Length; i += 3) { int a = tr[i]; tr[i] = tr[i + 1]; tr[i + 1] = a; }
+                    f.SetTriangles(tr, sm);
+                }
+            }
+            flipped[m] = f; return f;
+        }
+        /// <summary>
+        /// Tek düzlem duvar modeline ters normalli arka yüz kopyası ekler (oyun sırasında).
+        /// Cull Off yetmez: arka yüz ön yüzün normaliyle ışıklanır, yüzüstü düşen duvar kapkara kalır.
+        /// Mesh okunamıyorsa (build, Read/Write kapalı) çift yüzlü malzemeye düşer.
+        /// </summary>
+        public static void AddBackFaces(Transform vis)
+        {
+            var mfs = vis.GetComponentsInChildren<MeshFilter>(true);
+            foreach (var mf in mfs)
+            {
+                if (mf.name == "Arka" || mf.transform.Find("Arka")) continue;
+                var r = mf.GetComponent<MeshRenderer>(); if (!r || !mf.sharedMesh) continue;
+                var fm = Flipped(mf.sharedMesh);
+                var ms = r.sharedMaterials;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided;
+                if (!fm) { r.sharedMaterials = TwoSided(ms); continue; }
+                for (int i = 0; i < ms.Length; i++) ms[i] = OneSided(ms[i]);
+                r.sharedMaterials = ms;
+                var b = new GameObject("Arka"); b.transform.SetParent(mf.transform, false);
+                b.AddComponent<MeshFilter>().sharedMesh = fm;
+                var br = b.AddComponent<MeshRenderer>(); br.sharedMaterials = ms;
+                br.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+
         static Material ghost;
         /// <summary>Şeffaf "hayalet" malzeme: kopmuş parçanın yerini gösterir.</summary>
         public static Material Ghost
@@ -219,7 +275,7 @@ namespace KaijuEkip
                 var pf = set != null ? set.Get(d.v % 8) : null;
                 if (!pf) return null;
                 var nw = Measure(pf, Mode.Wall, 0);
-                return Place(pf, nw, parent, true);   // tek düzlem: kopup yere düşünce arka yüzü de görünsün
+                return Place(pf, nw, parent, !FacingKnown(pf));   // arka yüz oyunda AddBackFaces ile eklenir
             }
             var p = PropPrefab(d.k, d.v);
             if (!p) return null;

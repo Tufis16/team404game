@@ -302,13 +302,8 @@ namespace KaijuEkip
             tag.kind = KETag.STRUCT; tag.id = d.id;
             v.col = p.GetComponent<BoxCollider>(); if (!v.col) { v.col = p.gameObject.AddComponent<BoxCollider>(); v.col.size = d.size; }
             v.vis = p.transform.Find("Görüntü"); if (!v.vis) v.vis = p.transform;
+            if (d.k == SKind.Duvar) KEAssets.AddBackFaces(v.vis);   // tek düzlem duvar: yere düşünce arka yüzü de görünsün
             v.rs = v.vis.GetComponentsInChildren<Renderer>();
-            if (d.k == SKind.Duvar)   // duvarlar tek düzlem: iki yüzden de çiz (sahneye eski ayarla kurulmuş olsa bile)
-                foreach (var r in v.rs)
-                {
-                    r.sharedMaterials = KEAssets.TwoSided(r.sharedMaterials);
-                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided;
-                }
             v.cols = new Color[v.rs.Length];
             for (int i = 0; i < v.rs.Length; i++)
             {

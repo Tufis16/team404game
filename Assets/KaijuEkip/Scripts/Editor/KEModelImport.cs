@@ -26,8 +26,9 @@ namespace KaijuEkip.EditorTools
 
         void OnPreprocessModel()
         {
-            if (!Relevant(assetPath)) return;
             var mi = (ModelImporter)assetImporter;
+            if (assetPath.Replace('\\', '/').ToLowerInvariant().Contains("/urban/")) { mi.isReadable = true; return; }   // duvarların arka yüzü oyunda mesh'ten üretilir
+            if (!Relevant(assetPath)) return;
             mi.isReadable = true;
         }
 
